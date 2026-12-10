@@ -19,7 +19,7 @@ from bill_inbox.api import RUN_FIELDS, columns, create_app
 from bill_inbox.config import Settings, parse_sender
 from bill_inbox.db import SyncInProgress, SyncRun, database, sessions
 from bill_inbox.gmail import Google, GoogleError
-from bill_inbox.parsers import NeedsReview, extract_text, parse_statement
+from bill_inbox.parsers import LAYOUT_PARSERS, NeedsReview, extract_text, parse_statement
 from bill_inbox.settlements import settle_through
 from bill_inbox.sync import Sync, pdf_bytes, pdf_parts
 
@@ -74,7 +74,9 @@ def smoke_gmail(sync: Sync) -> None:
                 for header in payload.get("headers", [])
                 if header["name"].casefold() == "from"
             ]
-            if len(from_headers) != 1 or parse_sender(from_headers[0]) != source.sender.casefold():
+            if len(from_headers) != 1 or not source.accepts_sender(
+                parse_sender(from_headers[0]), sync.settings.mailbox
+            ):
                 continue
             for _, body in pdf_parts(payload):
                 pdf = pdf_bytes(sync.google, token, message_id, body, sync.settings.max_pdf_bytes)
@@ -160,7 +162,7 @@ def main() -> int:
             extracted = extract_text(
                 args.pdf.read_bytes(),
                 settings.pdf_passwords(source),
-                layout=source.parser in {"ceb", "sampath", "commercial"},
+                layout=source.parser in LAYOUT_PARSERS,
             )
             print(json.dumps(asdict(parse_statement(extracted, source)), default=str))
             return 0

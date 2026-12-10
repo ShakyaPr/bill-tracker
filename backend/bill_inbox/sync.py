@@ -22,10 +22,13 @@ from bill_inbox.db import (
 )
 from bill_inbox.gmail import Google, GoogleError
 from bill_inbox.parsers import (
+    ITEMIZED_PARSERS,
+    LAYOUT_PARSERS,
     InformationalDocument,
     NeedsReview,
     extract_text,
     parse_commercial_transactions,
+    parse_ndb_transactions,
     parse_sampath_transactions,
     parse_statement,
 )
@@ -202,7 +205,7 @@ class Sync:
             return None
 
         criteria = sorted(
-            (label_id, source.id, source.sender.casefold())
+            (label_id, source.id, source.sender.casefold(), source.allow_self_forwarded)
             for label_id, source in by_label_id.items()
         )
         scope = hashlib.sha256(json.dumps([self.cutoff_ms, criteria]).encode()).hexdigest()
@@ -348,7 +351,9 @@ class Sync:
             if forced_source
             else [by_label_id[label] for label in message_labels if label in by_label_id]
         )
-        matches = [source for source in candidates if source.sender.casefold() == sender]
+        matches = [
+            source for source in candidates if source.accepts_sender(sender, self.settings.mailbox)
+        ]
         if len(matches) != 1:
             reason = "ambiguous_source" if matches else "unexpected_sender"
             source_id = candidates[0].id if len(candidates) == 1 else None
@@ -423,7 +428,7 @@ class Sync:
         sources = {
             source.id: source
             for source in self.settings.sources().values()
-            if source.parser in {"sampath", "commercial"}
+            if source.parser in ITEMIZED_PARSERS
         }
         results = {"statements_checked": 0, "statements_completed": 0, "needs_review": 0}
         with sync_lock(self.engine):
@@ -490,6 +495,8 @@ class Sync:
                 transactions = parse_commercial_transactions(
                     pdf_text, bill.currency, bill.statement_date, bill.amount_due
                 )
+            elif source.parser == "ndb":
+                transactions = parse_ndb_transactions(pdf_text, bill.currency, bill.amount_due)
             else:
                 transactions = parse_sampath_transactions(pdf_text, bill.currency)
         except NeedsReview as error:
@@ -525,7 +532,7 @@ class Sync:
                     .limit(1)
                 )
                 if duplicate is not None:
-                    if source.parser in {"sampath", "commercial"}:
+                    if source.parser in ITEMIZED_PARSERS:
                         bill = session.get(Bill, duplicate)
                         if bill.transactions_status != "complete":
                             pdf_text = extract_text(
@@ -543,7 +550,7 @@ class Sync:
                 pdf_text = extract_text(
                     data,
                     self.settings.pdf_passwords(source),
-                    layout=source.parser in {"ceb", "sampath", "commercial"},
+                    layout=source.parser in LAYOUT_PARSERS,
                 )
                 statement = parse_statement(pdf_text, source)
                 bill = session.scalar(
@@ -569,7 +576,7 @@ class Sync:
                     session.add(bill)
                     session.flush()
                     counts.created_bills += 1
-                if source.parser in {"sampath", "commercial"}:
+                if source.parser in ITEMIZED_PARSERS:
                     self.save_transactions(session, bill, pdf_text, source)
                 current.sha256, current.bill_id, current.status, current.reason = (
                     digest,

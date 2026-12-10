@@ -18,12 +18,19 @@ class Source(BaseModel):
     provider: str = Field(min_length=1, max_length=120)
     label: str = Field(min_length=1)
     sender: str = Field(pattern=r"^[^@\s]+@[^@\s]+$")
-    parser: Literal["credit_card", "electricity", "ceb", "sampath", "commercial"]
+    parser: Literal["credit_card", "electricity", "ceb", "sampath", "commercial", "ndb"]
     account_last4: str = Field(pattern=r"^\d{4}$")
     currency: str = Field(default="LKR", pattern=r"^[A-Z]{3}$")
     date_format: str = "%Y-%m-%d"
     password_env: str | None = Field(default=None, pattern=r"^[A-Z][A-Z0-9_]*$")
     fields: dict[str, str] = Field(default_factory=dict)
+    allow_self_forwarded: bool = False
+
+    def accepts_sender(self, sender: str, mailbox: str) -> bool:
+        sender = sender.casefold()
+        return sender == self.sender.casefold() or (
+            self.allow_self_forwarded and sender == mailbox.casefold()
+        )
 
 
 class Settings(BaseSettings):

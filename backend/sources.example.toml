@@ -29,3 +29,16 @@ currency = "LKR"
 # account_last4 = "1234"
 # currency = "LKR"
 # password_env = "COMBANK_BILL_PASSWORD"
+
+# Optional NDB credit card source. Uncomment and set sender and account_last4.
+# allow_self_forwarded accepts statements forwarded by your connected Gmail account.
+# [[sources]]
+# id = "ndb-bank"
+# provider = "NDB Bank"
+# label = "NDB e-statement/NDB credit card"
+# sender = "statements@example.invalid"
+# parser = "ndb"
+# account_last4 = "1234"
+# currency = "LKR"
+# password_env = "NDB_BILL_PASSWORD"
+# allow_self_forwarded = true

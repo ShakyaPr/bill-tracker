@@ -764,3 +764,55 @@ def test_commercial_bank_password_fallback_and_statement():
     assert [item.amount for item in transactions] == [Decimal("-50.00"), Decimal("25.50")]
     assert transactions[0].transaction_date == date(2025, 12, 15)
     assert transactions[0].posted_date == date(2025, 12, 16)
+
+
+def test_ndb_statement_and_itemized_ledger():
+    from bill_inbox.parsers import parse_ndb_transactions
+
+    source = Source(
+        id="ndb-bank",
+        provider="NDB Bank",
+        label="NDB/Statements",
+        sender="bank@example.invalid",
+        parser="ndb",
+        account_last4="1234",
+        allow_self_forwarded=True,
+    )
+    printed = [
+        "Card Number",
+        "000000XXXXXX1234",
+        "Closing Balance        Past Due        Minimum Due",
+        "  115.00 DR              0.00              5.00",
+        "Statement Period                         Payment Due Date",
+        "20-Jan-2026 / 20-Feb-2026                 15-Mar-2026",
+        "Opening Balance     Total Credits    Total Debits     Closing Balance",
+        "100.00                   40.00           55.00              115.00 DR",
+        "Posting Date         Transaction Date          Description         Billing Amount (LKR)",
+        "01-Feb-2026           31-Jan-2026                Example store          35.00",
+        "02-Feb-2026           02-Feb-2026                PAYMENT RECEIVED        20.00  CR",
+        "Closing Balance                               115.00",
+    ]
+    pdf = make_pdf(printed, password="correct-password")
+    text_layout = extract_text(pdf, ("wrong-password", "correct-password"), layout=True)
+    statement = parse_statement(text_layout, source)
+    assert (statement.period_start, statement.period_end, statement.due_date) == (
+        date(2026, 1, 20),
+        date(2026, 2, 20),
+        date(2026, 3, 15),
+    )
+    assert statement.amount_due == Decimal("115.00")
+    assert statement.minimum_payment == Decimal("5.00")
+    entries = parse_ndb_transactions(text_layout, "LKR", statement.amount_due)
+    assert [row.amount for row in entries] == [Decimal("35.00"), Decimal("-20.00")]
+    assert entries[0].posted_date == date(2026, 2, 1)
+    assert entries[0].transaction_date == date(2026, 1, 31)
+    with pytest.raises(NeedsReview, match="transaction_totals_mismatch"):
+        parse_ndb_transactions(text_layout.replace("35.00", "34.00"), "LKR", statement.amount_due)
+    with pytest.raises(NeedsReview, match="unexpected_account"):
+        parse_statement(text_layout, source.model_copy(update={"account_last4": "9999"}))
+    assert source.accepts_sender("owner@example.invalid", "owner@example.invalid")
+    assert not source.accepts_sender("other@example.invalid", "owner@example.invalid")
+    assert not source.model_copy(update={"allow_self_forwarded": False}).accepts_sender(
+        "owner@example.invalid",
+        "owner@example.invalid",
+    )

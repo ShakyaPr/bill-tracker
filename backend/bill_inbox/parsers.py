@@ -54,6 +54,8 @@ ELECTRICITY = {
     "amount_due": "Amount Due",
 }
 LABELS = {"credit_card": CREDIT_CARD, "electricity": ELECTRICITY}
+ITEMIZED_PARSERS = frozenset({"sampath", "commercial", "ndb"})
+LAYOUT_PARSERS = ITEMIZED_PARSERS | {"ceb"}
 
 
 def extract_text(pdf: bytes, passwords: Sequence[str] | str | None, *, layout: bool = False) -> str:
@@ -125,6 +127,8 @@ def parse_statement(text: str, source: Source) -> Statement:
         return parse_sampath(text, source)
     if source.parser == "commercial":
         return parse_commercial(text, source)
+    if source.parser == "ndb":
+        return parse_ndb(text, source)
     labels = LABELS[source.parser] | source.fields
     values = {key: field(text, labels[key], key) for key in LABELS[source.parser]}
     account = re.sub(r"[ \t-]", "", values["account"])
@@ -470,5 +474,117 @@ def parse_commercial_transactions(
     if len(openings) != 1:
         raise NeedsReview("unreadable_opening_balance")
     if openings.pop() + sum((item.amount for item in transactions), Decimal(0)) != outstanding:
+        raise NeedsReview("transaction_totals_mismatch")
+    return transactions
+
+
+NDB_DATE = r"\d{2}-[A-Za-z]{3}-\d{4}"
+NDB_CARD = re.compile(r"^[ \t]*\d{6}[xX*]{6}(\d{4})\b", re.MULTILINE)
+NDB_PERIOD = re.compile(rf"({NDB_DATE})[ \t]*/[ \t]*({NDB_DATE})[ \t]+({NDB_DATE})")
+NDB_TRANSACTION = re.compile(rf"^[ \t]*({NDB_DATE})[ \t]+({NDB_DATE})[ \t]+")
+NDB_SUMMARY = re.compile(r"Closing Balance[ \t]+Past Due[ \t]+Minimum Due", re.IGNORECASE)
+NDB_TOTALS = re.compile(
+    r"Opening Balance.*Total Credits.*Total Debits.*Closing Balance", re.IGNORECASE
+)
+
+
+def ndb_date(raw: str, reason: str) -> date:
+    try:
+        return datetime.strptime(raw, "%d-%b-%Y").date()
+    except ValueError:
+        raise NeedsReview(reason) from None
+
+
+def ndb_money_row(
+    text: str,
+    header: re.Pattern[str],
+    columns: int,
+    currency: str,
+) -> list[Decimal]:
+    pattern = re.compile(
+        rf"^[ \t]*({TRANSACTION_MONEY})"
+        + (rf"[ \t]{{2,}}({TRANSACTION_MONEY})" * (columns - 1))
+        + r"(?=[ \t]{2,}|[ \t]*$)"
+    )
+    lines = text.splitlines()
+    observed = set()
+    for index, line in enumerate(lines):
+        if not header.search(line):
+            continue
+        for row in lines[index + 1 : index + 9]:
+            if match := pattern.match(row):
+                observed.add(match.groups())
+                break
+    if len(observed) != 1:
+        raise NeedsReview("missing_or_ambiguous_ndb_summary")
+    return [parse_transaction_amount(value, currency) for value in observed.pop()]
+
+
+def parse_ndb(text: str, source: Source) -> Statement:
+    accounts = set(NDB_CARD.findall(text))
+    if accounts != {source.account_last4}:
+        raise NeedsReview("unexpected_account")
+    periods = set(NDB_PERIOD.findall(text))
+    if len(periods) != 1:
+        raise NeedsReview("missing_or_ambiguous_ndb_period")
+    start, end, due = (ndb_date(value, "invalid_billing_dates") for value in periods.pop())
+    if not start <= end <= due:
+        raise NeedsReview("invalid_billing_dates")
+    amount, _, minimum = ndb_money_row(text, NDB_SUMMARY, 3, source.currency)
+    if minimum < 0 or minimum > max(amount, Decimal(0)):
+        raise NeedsReview("invalid_minimum_payment")
+    return Statement(
+        account_ref="****" + source.account_last4,
+        statement_date=end,
+        period_start=start,
+        period_end=end,
+        due_date=due,
+        currency=source.currency,
+        amount_due=amount,
+        minimum_payment=minimum,
+    )
+
+
+def parse_ndb_transactions(
+    text: str,
+    currency: str,
+    outstanding: Decimal,
+) -> list[StatementTransaction]:
+    opening, credits, debits, closing = ndb_money_row(text, NDB_TOTALS, 4, currency)
+    if opening - abs(credits) + debits != closing or closing != outstanding:
+        raise NeedsReview("transaction_totals_mismatch")
+    lines = text.splitlines()
+    table_headers = [
+        index
+        for index, line in enumerate(lines)
+        if all(name in line for name in ("Posting Date", "Transaction Date", "Billing Amount"))
+    ]
+    if not table_headers:
+        raise NeedsReview("transaction_table_missing")
+    transactions = []
+    for line in lines[table_headers[0] + 1 :]:
+        if re.match(r"^[ \t]*Closing Balance[ \t]{2,}", line, re.IGNORECASE):
+            break
+        if not (dates := NDB_TRANSACTION.match(line)):
+            continue
+        amount = MONEY_AT_END.search(line, dates.end())
+        if amount is None:
+            raise NeedsReview("unreadable_transaction_row")
+        description = " ".join(line[dates.end() : amount.start()].replace("\x00", "").split())
+        if not description:
+            raise NeedsReview("transaction_description_missing")
+        transactions.append(
+            StatementTransaction(
+                posted_date=ndb_date(dates[1], "invalid_transaction_date"),
+                transaction_date=ndb_date(dates[2], "invalid_transaction_date"),
+                description=description,
+                amount=parse_transaction_amount(amount[1], currency),
+                original_amount=None,
+                original_currency=None,
+            )
+        )
+    # NDB can include balancing entries in both summary columns. Reconcile the itemized
+    # ledger against the signed opening and closing balance.
+    if opening + sum((item.amount for item in transactions), Decimal(0)) != closing:
         raise NeedsReview("transaction_totals_mismatch")
     return transactions

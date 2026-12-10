@@ -52,6 +52,8 @@ export default defineConfig(({ mode }) => {
       configureServer(server) { server.middlewares.use(apiGuard); },
       configurePreviewServer(server) { server.middlewares.use(apiGuard); },
     }],
+    // Serve fonts as same-origin files so they load under the production content security policy.
+    build: { assetsInlineLimit: 0 },
     server: { ...local, port: 5173, fs: { allow: [workspace] } },
     preview: { ...local, port: 4173 },
   };

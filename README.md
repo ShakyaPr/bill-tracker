@@ -4,7 +4,7 @@ A dashboard for checking monthly bills, seeing recorded payment status, and open
 
 - `backend/` contains the FastAPI service, Gmail sync, and PostgreSQL migrations.
 - `frontend/` contains the React and TypeScript dashboard.
-- Expense Statistics has a placeholder tab for a later release.
+- Expense Statistics compares six months of billed balances, breaks down the selected month by provider and category, and shows debits and credits from complete card statements. It displays each currency separately.
 
 ## Run locally
 

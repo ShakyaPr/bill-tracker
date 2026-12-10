@@ -1,7 +1,7 @@
 import { StrictMode, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Activity, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, CalendarDays, Check, ChevronDown,
+  ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, CalendarDays, Check, ChevronDown,
   ChevronLeft, ChevronRight, CircleAlert, Clock3, CreditCard, FileText, LayoutGrid, ReceiptText,
   Pencil, Plus, RefreshCw, Search, Zap,
 } from "lucide-react";
@@ -12,6 +12,7 @@ import {
   monthlyBills, offsetMonth, readApi, savePayment, statusLabels, todayInColombo, totals,
   type Bill, type BillDetail, type Payment, type PaymentStatus, type SyncStatus, type Totals,
 } from "./data";
+import { Statistics } from "./statistics";
 import "./styles.css";
 
 type Route = { view: "monthly" | "statistics" } | { view: "statement"; id: number };
@@ -319,12 +320,12 @@ function App() {
         <button className="refresh-button" type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh dashboard data"><RefreshCw size={15} className={loading ? "spin" : ""} /><span>Refresh</span></button>
       </header>
       <main id="content" ref={main} tabIndex={-1}>
-        {route.view === "monthly" && (error ? <div className="card panel"><Blank icon={<CircleAlert size={24} />} title={error}><button className="text-button" onClick={onRefresh}>Try again</button></Blank></div>
+        {route.view !== "statement" && (error ? <div className="card panel"><Blank icon={<CircleAlert size={24} />} title={error}><button className="text-button" onClick={onRefresh}>Try again</button></Blank></div>
           : loading ? <div className="card panel loading" role="status">Loading your bills…</div>
-          : <Dashboard bills={bills} month={selected} months={months} onMonth={onMonth} />)}
+          : route.view === "monthly" ? <Dashboard bills={bills} month={selected} months={months} onMonth={onMonth} />
+          : <Statistics bills={bills} month={selected} monthPicker={<MonthPicker month={selected} months={months} onChange={onMonth} />} />)}
         {route.view === "statement" && <Statement key={`${route.id}-${refresh}`} id={route.id}
           onPaymentSaved={(updated) => setBills((previous) => previous.map((bill) => bill.id === updated.id ? updated : bill))} />}
-        {route.view === "statistics" && <><div className="page-heading"><div><h1>Expense statistics</h1></div></div><div className="card panel statistics-panel"><Blank icon={<Activity size={26} />} title="Coming in a later release" /></div></>}
       </main>
     </div>
   </div>;

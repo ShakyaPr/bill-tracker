@@ -23,9 +23,9 @@ function currentRoute(): Route {
   return { view: location.hash === "#statistics" ? "statistics" : "monthly" };
 }
 
-function Status({ status }: { status?: PaymentStatus }) {
+function Status({ status }: { status: PaymentStatus }) {
   const Icon = status === "paid" || status === "no_payment_due" ? Check : Clock3;
-  return <span className={`status status-${status ?? "missing"}`}><Icon size={13} />{status ? statusLabels[status] : "No statement"}</span>;
+  return <span className={`status status-${status}`}><Icon size={13} />{statusLabels[status]}</span>;
 }
 
 function CurrencyTotal({ values }: { values: Totals }) {
@@ -60,9 +60,11 @@ function Dashboard({ bills, month, months, onMonth }: { bills: Bill[]; month: st
   const statements = monthlyBills(bills, month);
   const current = latestPerAccount(statements);
   const isCurrentMonth = month === localMonth;
-  const paymentBills = latestPerAccount(monthlyBills(bills, localMonth));
+  const paymentBills = latestPerAccount(bills);
+  const latestIds = new Set(paymentBills.map(({ id }) => id));
   const currentIds = new Set(current.map(({ id }) => id));
   const filtered = statements.filter((bill) => filter === "All" || category(bill) === filter);
+  const showPaymentStatus = filtered.some((bill) => latestIds.has(bill.id));
   const openCount = current.filter((bill) => Number(bill.recorded_remaining) > 0).length;
   const recordedCount = current.filter((bill) => Number(bill.recorded_paid) > 0).length;
   const cards = current.filter((bill) => category(bill) === "Cards");
@@ -115,13 +117,13 @@ function Dashboard({ bills, month, months, onMonth }: { bills: Bill[]; month: st
       </section>
 
       <section className="card panel" aria-labelledby="payment-heading">
-        <div className="section-heading"><div><h2 id="payment-heading">This month’s payments</h2><p>{monthLabel(localMonth)} · Recorded status</p></div><Clock3 size={19} className="section-icon" /></div>
-        {paymentBills.length > 0 ? <div className="previous-rows">
-          {paymentBills.map((bill) => <a className="previous-row" key={bill.id} href={`#statement/${bill.id}`}>
-            <ProviderIcon bill={bill} /><div className="provider-name"><strong>{bill.provider}</strong><small>{bill.account_ref}</small></div><Status status={bill.payment_status} />
+        <div className="section-heading"><div><h2 id="payment-heading">Latest statement payments</h2><p>Most recent statement for each account</p></div><Clock3 size={19} className="section-icon" /></div>
+        {paymentBills.length > 0 ? <div className="payment-status-rows">
+          {paymentBills.map((bill) => <a className="payment-status-row" key={bill.id} href={`#statement/${bill.id}`}>
+            <ProviderIcon bill={bill} /><div className="provider-name"><strong>{bill.provider}</strong><small>{monthLabel(bill.period_end.slice(0, 7))} · {bill.account_ref}</small></div><Status status={bill.payment_status} />
           </a>)}
           <p className="status-note"><CircleAlert size={14} /> Open a statement to record a payment.</p>
-        </div> : <Blank icon={<Clock3 size={21} />} title="No statements for this month">Payment status will appear once bills for {monthLabel(localMonth)} are imported.</Blank>}
+        </div> : <Blank icon={<Clock3 size={21} />} title="No statements yet">Payment status will appear after your first statement import.</Blank>}
       </section>
     </div>
 
@@ -133,11 +135,11 @@ function Dashboard({ bills, month, months, onMonth }: { bills: Bill[]; month: st
         )}</div>
       </div>
       {filtered.length > 0 ? <div className="table-scroll"><table className="bills-table">
-        <thead><tr><th scope="col">Provider</th><th scope="col">Period end</th><th scope="col">Due date</th><th scope="col">Billed</th>{isCurrentMonth && <th scope="col">Status</th>}<th scope="col"><span className="sr-only">Open</span></th></tr></thead>
+        <thead><tr><th scope="col">Provider</th><th scope="col">Period end</th><th scope="col">Due date</th><th scope="col">Billed</th>{showPaymentStatus && <th scope="col">Status</th>}<th scope="col"><span className="sr-only">Open</span></th></tr></thead>
         <tbody>{filtered.map((bill) => <tr key={bill.id}>
           <td><a className="statement-link" href={`#statement/${bill.id}`}><ProviderIcon bill={bill} /><span><strong>{bill.provider}</strong><small>{bill.account_ref}{!currentIds.has(bill.id) ? " · Earlier statement" : ""}</small></span></a></td>
           <td>{dateLabel(bill.period_end)}</td><td>{dateLabel(bill.due_date)}</td>
-          <td className="table-money">{formatMoney(bill.amount_due, bill.currency)}</td>{isCurrentMonth && <td><Status status={bill.payment_status} /></td>}
+          <td className="table-money">{formatMoney(bill.amount_due, bill.currency)}</td>{showPaymentStatus && <td>{latestIds.has(bill.id) ? <Status status={bill.payment_status} /> : "—"}</td>}
           <td><a className="row-arrow" href={`#statement/${bill.id}`} aria-label={`View ${bill.provider} statement for ${dateLabel(bill.period_end)}`}><ArrowRight size={17} /></a></td>
         </tr>)}</tbody>
       </table></div> : <Blank icon={<FileText size={22} />} title={statements.length ? "No statements match this filter" : "No statements for this month"} />}
@@ -287,7 +289,7 @@ function App() {
   const first = available[0] && available[0] < localMonth ? available[0] : localMonth;
   const months = [];
   for (let value = newest > localMonth ? newest : localMonth; value >= first; value = offsetMonth(value, -1)) months.push(value);
-  const selected = months.includes(month) ? month : localMonth;
+  const selected = months.includes(month) ? month : newest;
   const onMonth = (value: string) => {
     setMonth(value);
     const url = new URL(location.href);

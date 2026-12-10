@@ -121,15 +121,18 @@ export function accountKey(bill: Bill): string {
   return JSON.stringify([bill.source_id, bill.account_ref, bill.currency]);
 }
 
+function newestFirst(bills: Bill[]): Bill[] {
+  return [...bills].sort((a, b) => b.period_end.localeCompare(a.period_end) ||
+    (b.statement_date ?? "").localeCompare(a.statement_date ?? "") || b.id - a.id);
+}
+
 export function monthlyBills(bills: Bill[], month: string): Bill[] {
-  return bills.filter((bill) => bill.period_end.startsWith(month))
-    .sort((a, b) => b.period_end.localeCompare(a.period_end) ||
-      (b.statement_date ?? "").localeCompare(a.statement_date ?? "") || b.id - a.id);
+  return newestFirst(bills.filter((bill) => bill.period_end.startsWith(month)));
 }
 
 export function latestPerAccount(bills: Bill[]): Bill[] {
   const accounts = new Map<string, Bill>();
-  for (const bill of bills) {
+  for (const bill of newestFirst(bills)) {
     if (!accounts.has(accountKey(bill))) accounts.set(accountKey(bill), bill);
   }
   return [...accounts.values()];

@@ -12,12 +12,14 @@ import httpx
 import pytest
 from cryptography.fernet import Fernet
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 from pypdf import PdfReader, PdfWriter
 from reportlab.pdfgen.canvas import Canvas
 from sqlalchemy import delete, func, select, text
 
 from bill_inbox.api import create_app
 from bill_inbox.config import Settings, Source
+from bill_inbox.dashboard import create_dashboard_app
 from bill_inbox.db import (
     Attachment,
     Bill,
@@ -720,6 +722,72 @@ def test_manual_payment_edits_and_historical_settlements(system):
         "1600.00",
         "10745.67",
     )
+
+
+def test_deployed_dashboard_serves_private_bills_and_accepts_same_origin_payments(system, tmp_path):
+    settings, engine, fake, worker, api = system
+    state = connect(settings, api)
+    assert (
+        api.get("/auth/google/callback", params={"state": state, "code": "abc"}).status_code == 200
+    )
+    fake.pages = {("bank-label", None): (["statement"], None)}
+    fake.messages["statement"] = message(["bank-label"], "bank", [part("a", "bill")])
+    fake.documents["statement", "bill"] = pdf_data(make_pdf(CARD))
+    assert worker.run().created_bills == 1
+
+    base = "https://bills.example.invalid"
+    callback = base + "/auth/google/callback"
+    credentials = json.loads(settings.oauth_client_file.read_text())
+    credentials["web"]["redirect_uris"].append(callback)
+    settings.oauth_client_file.write_text(json.dumps(credentials))
+    password = "synthetic-dashboard-password"
+    deployment = settings.model_copy(
+        update={
+            "dashboard_username": "owner",
+            "dashboard_password": SecretStr(password),
+            "redirect_uri": callback,
+        }
+    )
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    (dist / "index.html").write_text("<title>Synthetic dashboard</title>")
+    app = create_dashboard_app(deployment, engine=engine, frontend_dir=dist)
+    with TestClient(app, base_url=base, follow_redirects=False) as dashboard:
+        assert dashboard.get("/healthz").text == "ok"
+        assert dashboard.get("/").headers["WWW-Authenticate"].startswith("Basic ")
+        assert dashboard.get("/api/bills").status_code == 401
+        assert dashboard.get("/connect-gmail").status_code == 401
+        assert dashboard.get("/v1/bills", headers=auth(settings)).status_code == 401
+        dashboard.auth = ("owner", password)
+        assert "Synthetic dashboard" in dashboard.get("/").text
+        assert dashboard.get("/", headers={"Host": "unrelated.example.invalid"}).status_code == 421
+        assert dashboard.get("/v1/bills").status_code == 404
+        assert dashboard.get("/docs").status_code == 404
+        assert dashboard.post("/api/gmail/connect").status_code == 404
+        assert dashboard.get("/api/bills?view=history").json()["items"][0]["id"] == 1
+        assert dashboard.get("/api/sync/status").json()["connection"] == "connected"
+
+        payment = {"amount": "1000.00", "payment_date": "2026-07-01"}
+        path = "/api/bills/1/payments"
+        headers = {"Idempotency-Key": "dashboard-test", "Origin": base}
+        assert dashboard.post(path, json=payment).status_code == 403
+        assert dashboard.post(path, data=payment, headers=headers).status_code == 403
+        created = dashboard.post(path, json=payment, headers=headers)
+        assert created.status_code == 201
+        edit_path = f"{path}/{created.json()['id']}"
+        edited = dashboard.patch(edit_path, json={**payment, "amount": "500.00"}, headers=headers)
+        assert edited.status_code == 200
+        assert dashboard.get("/api/bills/1").json()["recorded_remaining"] == "11845.67"
+
+        assert "Continue to Google" in dashboard.get("/connect-gmail").text
+        assert dashboard.post("/connect-gmail").status_code == 403
+        consent = dashboard.post("/connect-gmail", headers={"Origin": base})
+        assert consent.status_code == 303
+        destination = urlsplit(consent.headers["location"])
+        assert destination.hostname == "accounts.google.com"
+        assert parse_qs(destination.query)["redirect_uri"] == [callback]
+        invalid = dashboard.get("/auth/google/callback", params={"state": "invalid", "code": "abc"})
+        assert invalid.json() == {"detail": "invalid_oauth_state"}
 
 
 def test_commercial_bank_password_fallback_and_statement():

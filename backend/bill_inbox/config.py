@@ -40,6 +40,8 @@ class Settings(BaseSettings):
 
     database_url: SecretStr
     api_token: SecretStr = Field(min_length=32)
+    dashboard_username: str | None = Field(default=None, pattern=r"^[A-Za-z0-9._@-]{1,120}$")
+    dashboard_password: SecretStr | None = Field(default=None, min_length=20)
     encryption_key: SecretStr
     mailbox: str = Field(pattern=r"^[^@\s]+@[^@\s]+$")
     oauth_client_file: Path

@@ -1,6 +1,6 @@
 # Bill Tracker
 
-A local dashboard for checking monthly bills, seeing recorded payment status, and opening bank statements with their transactions.
+A dashboard for checking monthly bills, seeing recorded payment status, and opening bank statements with their transactions.
 
 - `backend/` contains the FastAPI service, Gmail sync, and PostgreSQL migrations.
 - `frontend/` contains the React and TypeScript dashboard.
@@ -31,6 +31,10 @@ npm run dev
 Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The local frontend server proxies dashboard reads and same-origin payment updates to the API using the token from `backend/.env`. Set `BILL_INBOX_DASHBOARD_API_URL` there if you need a different API address. Both servers bind to the local machine. Keep the existing port 8000 setup for the Gmail OAuth callback when you need to reconnect.
 
 Run `npm run build` in `frontend/` to type-check and build the dashboard. `npm run preview` serves the build locally on port 4173.
+
+## Deploy on Dokploy
+
+Follow the [Dokploy deployment guide](docs/DEPLOY_DOKPLOY.md) to use your existing PostgreSQL server, transfer local bills and payments, connect Gmail, and schedule daily sync.
 
 ## How the dashboard counts bills
 

@@ -20,9 +20,9 @@ assumptions:
     status: unknown
     claim: The operator's real Gmail client and mailbox can grant the required read-only access.
     reason: Requires Google account consent and Gmail API enablement in the client project.
-    verification: Token exchange, mailbox matching, refresh, and revocation were exercised with synthetic credentials. Google console and real authorization still require verification.
+    verification: Token exchange, mailbox matching, refresh, and revocation were exercised with synthetic credentials. During Dokploy preparation, the existing simulation passed against disposable PostgreSQL and a separate integration test verified that the dashboard's consent request used its configured HTTPS callback. Real authorization on the VPS still requires verification.
     source: https://developers.google.com/identity/protocols/oauth2/web-server
-    updated_at: "2026-12-07"
+    updated_at: "2026-12-10"
 fingerprints:
   - id: local-postman-postgres-integration
     date: "2026-12-07"

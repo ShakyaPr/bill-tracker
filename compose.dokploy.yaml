@@ -1,0 +1,37 @@
+services:
+  bill-tracker:
+    build:
+      context: .
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      BILL_INBOX_OAUTH_CLIENT_FILE: /run/bill-tracker/google-client.json
+      BILL_INBOX_SOURCES_FILE: /run/bill-tracker/sources.toml
+    expose:
+      - "8000"
+    volumes:
+      - type: bind
+        source: ../files/google-client.json
+        target: /run/bill-tracker/google-client.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../files/sources.toml
+        target: /run/bill-tracker/sources.toml
+        read_only: true
+        bind:
+          create_host_path: false
+    networks:
+      - dokploy-network
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthz', timeout=3).close()"]
+      interval: 20s
+      timeout: 4s
+      retries: 3
+      start_period: 45s
+
+networks:
+  dokploy-network:
+    external: true

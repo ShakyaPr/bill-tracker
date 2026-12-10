@@ -167,6 +167,7 @@ def create_app(
                 engine.dispose()
 
     app = FastAPI(title="Bill Inbox API", version="0.1.0", lifespan=lifespan, redoc_url=None)
+    app.state.db_engine = engine
     contract = Path(__file__).resolve().parent.parent / "postman/specs/bill-inbox.openapi.json"
     if contract.is_file():
         app.openapi_schema = json.loads(contract.read_text())

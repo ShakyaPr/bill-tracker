@@ -4,10 +4,13 @@
 sources.toml
 client_secret*.json
 credentials.json
+google-client.json
 token*.json
 private/
 *.pdf
 *.PDF
+*.dump
+*.sql.gz
 .venv/
 __pycache__/
 *.egg-info/

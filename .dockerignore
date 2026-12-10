@@ -1,0 +1,27 @@
+# Keep local secrets and datasets out of the build context.
+.git
+**/.env
+**/.env.*
+**/sources.toml
+**/client_secret*.json
+**/credentials.json
+**/token*.json
+**/google-client.json
+**/private
+**/*.pdf
+**/*.PDF
+**/*.dump
+**/*.sql.gz
+**/*.pem
+**/*.key
+**/.venv
+**/node_modules
+**/dist
+**/__pycache__
+**/.pytest_cache
+**/.ruff_cache
+**/.DS_Store
+**/*.egg-info
+backend/tests
+backend/postman
+docs

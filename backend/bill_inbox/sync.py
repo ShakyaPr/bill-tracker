@@ -2,6 +2,7 @@ import base64
 import binascii
 import hashlib
 import json
+from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from cryptography.fernet import InvalidToken
@@ -98,7 +99,9 @@ class Sync:
         self.db = sessions(engine)
         self.cutoff_ms = settings.cutoff_ms()
 
-    def run(self, attachment_id: int | None = None) -> SyncRun:
+    def run(
+        self, attachment_id: int | None = None, *, on_start: Callable[[int], None] | None = None
+    ) -> SyncRun:
         counts = Counts()
         checkpoint: HistoryCheckpoint | None = None
         with sync_lock(self.engine):
@@ -110,6 +113,8 @@ class Sync:
                 )
                 run = SyncRun(status="retry_running" if attachment_id else "running")
                 session.add(run)
+            if on_start:
+                on_start(run.id)
             try:
                 sources = self.settings.sources()
             except ValueError:

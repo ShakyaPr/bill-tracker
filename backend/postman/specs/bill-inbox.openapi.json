@@ -277,6 +277,86 @@
         }
       }
     },
+    "/v1/exports/{dataset}.csv": {
+      "get": {
+        "summary": "Download bills or card transactions as CSV",
+        "description": "Exports all saved rows in the selected dataset. An optional month filters by the statement period end. Amounts retain their original currencies.",
+        "parameters": [
+          {
+            "name": "dataset",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "enum": ["bills", "transactions"] }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "schema": { "type": "string", "pattern": "^(?!0000)[0-9]{4}-(0[1-9]|1[0-2])$" },
+            "example": "2026-11"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "UTF-8 CSV attachment with column headers",
+            "headers": {
+              "Content-Disposition": { "schema": { "type": "string" } }
+            },
+            "content": { "text/csv": { "schema": { "type": "string" } } }
+          },
+          "401": { "description": "Missing or invalid bearer token" },
+          "422": { "description": "Invalid dataset or billing month" }
+        }
+      }
+    },
+    "/v1/sync/run": {
+      "post": {
+        "summary": "Start a Gmail sync",
+        "description": "Starts a background import using the same lock and Gmail checkpoint as the scheduled sync.",
+        "responses": {
+          "202": {
+            "description": "Sync started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": ["id"],
+                  "properties": { "id": { "type": "integer", "minimum": 1 } }
+                }
+              }
+            }
+          },
+          "401": { "description": "Missing or invalid bearer token" },
+          "409": { "description": "A sync is already running" },
+          "503": { "description": "Sync could not start" }
+        }
+      }
+    },
+    "/v1/sync/runs/{run_id}": {
+      "get": {
+        "summary": "Get a Gmail sync run",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "minimum": 1 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state and import totals for the run",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SyncRun" }
+              }
+            }
+          },
+          "401": { "description": "Missing or invalid bearer token" },
+          "404": { "description": "Sync run does not exist" },
+          "422": { "description": "Invalid sync run ID" }
+        }
+      }
+    },
     "/v1/sync/status": {
       "get": {
         "summary": "Get connection and sync status",

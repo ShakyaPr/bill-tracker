@@ -12,6 +12,7 @@ import {
   monthlyBills, offsetMonth, readApi, savePayment, statusLabels, todayInColombo, totals,
   type Bill, type BillDetail, type Payment, type PaymentStatus, type SyncStatus, type Totals,
 } from "./data";
+import { GmailSyncButton } from "./dashboard-actions";
 import { InstallmentAmounts } from "./installment-amounts";
 import { installmentTotals } from "./installments";
 import { Statistics } from "./statistics";
@@ -316,6 +317,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
+  const [syncNotice, setSyncNotice] = useState("");
   const main = useRef<HTMLElement>(null);
   useEffect(() => {
     const change = () => { setRoute(currentRoute()); window.scrollTo(0, 0); main.current?.focus(); };
@@ -367,9 +369,13 @@ function App() {
     </aside>
     <div className="workspace">
       <header className="topbar"><div className="breadcrumb"><span>Dashboard</span><ChevronRight size={14} /><strong>{route.view === "statistics" ? "Expense statistics" : route.view === "statement" ? "Statement details" : "Overview"}</strong></div>
-        <button className="refresh-button" type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh dashboard data"><RefreshCw size={15} className={loading ? "spin" : ""} /><span>Refresh</span></button>
+        <div className="dashboard-actions">
+          <button className="refresh-button" type="button" onClick={onRefresh} disabled={loading} aria-label="Refresh dashboard data"><RefreshCw size={15} className={loading ? "spin" : ""} /><span>Refresh</span></button>
+          <GmailSyncButton onComplete={onRefresh} onNotice={setSyncNotice} />
+        </div>
       </header>
       <main id="content" ref={main} tabIndex={-1}>
+        {syncNotice && <p className="dashboard-notice" role="status">{syncNotice}</p>}
         {route.view !== "statement" && (error ? <div className="card panel"><Blank icon={<CircleAlert size={24} />} title={error}><button className="text-button" onClick={onRefresh}>Try again</button></Blank></div>
           : loading ? <div className="card panel loading" role="status">Loading your bills…</div>
           : route.view === "monthly" ? <Dashboard bills={bills} month={selected} months={months} onMonth={onMonth} />

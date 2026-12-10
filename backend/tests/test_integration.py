@@ -1,11 +1,14 @@
 import base64
+import csv
 import json
 import os
 from collections import Counter
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from io import BytesIO
+from io import BytesIO, StringIO
 from pathlib import Path
+from threading import Event
+from time import monotonic, sleep
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -262,6 +265,16 @@ def connect(settings, api):
     return query["state"][0]
 
 
+def wait_for_sync(api, path, headers):
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        run = api.get(path, headers=headers).json()
+        if run["finished_at"]:
+            return run
+        sleep(0.02)
+    pytest.fail("Gmail sync did not finish.")
+
+
 def test_gmail_connection_rejects_wrong_account_state_replay_and_revoked_token(system):
     settings, engine, fake, worker, api = system
     assert api.get("/v1/bills").status_code == 401
@@ -487,7 +500,9 @@ def test_postman_gmail_simulation(system):
         )
         worker = Sync(settings, engine, Google(settings, mock_client))
         first = worker.run()
-        second = worker.run()
+        started = api.post("/v1/sync/run", headers=auth(settings))
+        assert started.status_code == 202
+        second = wait_for_sync(api, f"/v1/sync/runs/{started.json()['id']}", auth(settings))
         assert (
             first.status,
             first.listed_messages,
@@ -499,12 +514,12 @@ def test_postman_gmail_simulation(system):
             1,
             1,
         )
-        assert (second.status, second.skipped_messages, second.created_bills) == (
+        assert (second["status"], second["skipped_messages"], second["created_bills"]) == (
             "succeeded",
             0,
             0,
         )
-        assert (second.listed_messages, second.linked_copies) == (1, 1)
+        assert (second["listed_messages"], second["linked_copies"]) == (1, 1)
         current = api.get("/v1/bills", headers=auth(settings)).json()["items"]
         assert [(bill["amount_due"], bill["payment_status"]) for bill in current] == [
             ("12345.67", "unconfirmed"),
@@ -790,6 +805,13 @@ def test_deployed_dashboard_serves_private_bills_and_accepts_same_origin_payment
         assert dashboard.post("/api/gmail/connect").status_code == 404
         assert dashboard.get("/api/bills?view=history").json()["items"][0]["id"] == 1
         assert dashboard.get("/api/sync/status").json()["connection"] == "connected"
+        assert dashboard.get("/api/exports/bills.csv").status_code == 200
+        assert dashboard.post("/api/sync/run", json={}).status_code == 403
+        with sync_lock(engine):
+            assert (
+                dashboard.post("/api/sync/run", json={}, headers={"Origin": base}).status_code
+                == 409
+            )
 
         payment = {"amount": "1000.00", "payment_date": "2026-07-01"}
         path = "/api/bills/1/payments"
@@ -812,6 +834,117 @@ def test_deployed_dashboard_serves_private_bills_and_accepts_same_origin_payment
         assert parse_qs(destination.query)["redirect_uri"] == [callback]
         invalid = dashboard.get("/auth/google/callback", params={"state": "invalid", "code": "abc"})
         assert invalid.json() == {"detail": "invalid_oauth_state"}
+
+
+def test_manual_gmail_sync_reports_progress_and_reuses_scheduled_lock(system, monkeypatch):
+    settings, _, fake, worker, api = system
+    state = connect(settings, api)
+    assert (
+        api.get("/auth/google/callback", params={"state": state, "code": "abc"}).status_code == 200
+    )
+    fake.pages = {("bank-label", None): (["statement"], None)}
+    fake.messages["statement"] = message(["bank-label"], "bank", [part("a", "bill")])
+    fake.documents["statement", "bill"] = pdf_data(make_pdf(CARD))
+
+    release = Event()
+    scan = Sync.scan
+
+    def paused_scan(self, *args):
+        assert release.wait(timeout=5)
+        return scan(self, *args)
+
+    monkeypatch.setattr(Sync, "scan", paused_scan)
+    headers = auth(settings)
+    assert api.post("/v1/sync/run").status_code == 401
+    assert api.get("/v1/sync/runs/999", headers=headers).status_code == 404
+    try:
+        started = api.post("/v1/sync/run", headers=headers)
+        assert started.status_code == 202
+        path = f"/v1/sync/runs/{started.json()['id']}"
+        assert api.get(path, headers=headers).json()["status"] == "running"
+        assert api.post("/v1/sync/run", headers=headers).status_code == 409
+        with pytest.raises(SyncInProgress):
+            worker.run()
+    finally:
+        release.set()
+
+    run = wait_for_sync(api, path, headers)
+    assert (run["status"], run["created_bills"]) == ("succeeded", 1)
+    assert api.get("/v1/bills", headers=headers).json()["items"][0]["id"] == 1
+    fake.refresh_error = True
+    deadline = monotonic() + 5
+    while monotonic() < deadline:
+        started = api.post("/v1/sync/run", headers=headers)
+        if started.status_code != 409:
+            break
+        sleep(0.02)
+    assert started.status_code == 202
+    run = wait_for_sync(api, f"/v1/sync/runs/{started.json()['id']}", headers)
+    assert (run["status"], run["error_codes"]) == ("failed", ["reconnect_required"])
+
+
+def test_csv_exports_include_installments_and_filter_by_billing_month(system):
+    settings, engine, _, _, api = system
+    description = '=EXAMPLE, "INSTALLMENT REVERSAL"'
+    with sessions(engine).begin() as session:
+        for date_due in (date(2026, 6, 20), date(2026, 7, 20)):
+            bill = Bill(
+                source_id="bank",
+                provider="Example Bank",
+                account_ref="****1234",
+                period_end=date_due,
+                currency="LKR",
+                amount_due=Decimal("100.00"),
+            )
+            session.add(bill)
+            session.flush()
+            session.add(
+                BillTransaction(
+                    bill_id=bill.id,
+                    position=1,
+                    posted_date=date_due,
+                    transaction_date=date(2026, 6, 15),
+                    description=description,
+                    amount=Decimal("-25.75"),
+                )
+            )
+
+    headers = auth(settings)
+    path = "/v1/exports/transactions.csv"
+    assert api.get(path).status_code == 401
+    assert api.get(path, params={"month": "2026-13"}, headers=headers).status_code == 422
+    assert api.get(path, params={"month": "0000-01"}, headers=headers).status_code == 422
+    assert api.get("/v1/exports/example.csv", headers=headers).status_code == 422
+    response = api.get(path, params={"month": "2026-07"}, headers=headers)
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/csv")
+    assert (
+        response.headers["content-disposition"]
+        == 'attachment; filename="bill-tracker-transactions-2026-07.csv"'
+    )
+    rows = list(csv.DictReader(StringIO(response.content.decode("utf-8-sig"))))
+    assert len(rows) == 1
+    assert rows[0]["transaction_date"] == "2026-06-15"
+    assert rows[0]["description"] == "'" + description
+    assert rows[0]["amount"] == "-25.75"
+    assert rows[0]["installment_kind"] == "credits"
+    all_rows = api.get(path, headers=headers)
+    assert len(list(csv.DictReader(StringIO(all_rows.content.decode("utf-8-sig"))))) == 2
+
+    payment = api.post(
+        "/v1/bills/2/payments",
+        headers={**headers, "Idempotency-Key": "csv-payment"},
+        json={"amount": "30", "payment_date": "2026-07-01"},
+    )
+    assert payment.status_code == 201
+    response = api.get("/v1/exports/bills.csv", params={"month": "2026-07"}, headers=headers)
+    rows = list(csv.DictReader(StringIO(response.content.decode("utf-8-sig"))))
+    assert len(rows) == 1
+    assert (rows[0]["recorded_paid"], rows[0]["recorded_remaining"], rows[0]["payment_status"]) == (
+        "30.00",
+        "70.00",
+        "partially_paid",
+    )
 
 
 def test_commercial_bank_password_fallback_and_statement():

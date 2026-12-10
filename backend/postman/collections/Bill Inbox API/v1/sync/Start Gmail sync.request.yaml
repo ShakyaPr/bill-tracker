@@ -1,0 +1,16 @@
+$kind: http-request
+url: "{{baseUrl}}/v1/sync/run"
+method: POST
+headers:
+  Accept: application/json
+order: 3000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("The sync was accepted and returned a run ID", () => {
+        pm.response.to.have.status(202);
+        const id = pm.response.json().id;
+        pm.expect(Number.isInteger(id) && id > 0).to.be.true;
+        pm.collectionVariables.set("syncRunId", String(id));
+      });

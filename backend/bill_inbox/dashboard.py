@@ -14,8 +14,10 @@ from bill_inbox.config import Settings
 from bill_inbox.db import sessions
 from bill_inbox.gmail import GoogleError, client_credentials, oauth_url
 
-READ_API = re.compile(r"/api/(?:bills(?:/[0-9]+)?|sync/status)")
-PAYMENT_CREATE = re.compile(r"/api/bills/[0-9]+/payments")
+READ_API = re.compile(
+    r"/api/(?:bills(?:/[0-9]+)?|sync/(?:status|runs/[0-9]+)|exports/(?:bills|transactions)\.csv)"
+)
+POST_API = re.compile(r"/api/(?:bills/[0-9]+/payments|sync/run)")
 PAYMENT_EDIT = re.compile(r"/api/bills/[0-9]+/payments/[0-9]+")
 
 
@@ -77,7 +79,7 @@ def create_dashboard_app(
 
         if path.startswith("/api/"):
             read = method == "GET" and READ_API.fullmatch(path)
-            write = (method == "POST" and PAYMENT_CREATE.fullmatch(path)) or (
+            write = (method == "POST" and POST_API.fullmatch(path)) or (
                 method == "PATCH" and PAYMENT_EDIT.fullmatch(path)
             )
             if not (read or write):

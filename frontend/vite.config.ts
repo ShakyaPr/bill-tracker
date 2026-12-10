@@ -10,7 +10,7 @@ export default defineConfig(({ mode }) => {
   const apiToken = env.BILL_INBOX_API_TOKEN;
   const target = env.BILL_INBOX_DASHBOARD_API_URL || "http://127.0.0.1:8001";
   const proxy: Record<string, ProxyOptions> = {
-    "^/api/(bills(?:/[0-9]+(?:/payments(?:/[0-9]+)?)?)?|sync/status)(?:\\?|$)": {
+    "^/api/(bills(?:/[0-9]+(?:/payments(?:/[0-9]+)?)?)?|sync/(?:status|run|runs/[0-9]+)|exports/(?:bills|transactions)\\.csv)(?:\\?|$)": {
       target,
       changeOrigin: true,
       rewrite: (path) => path.replace(/^\/api\//, "/v1/"),
@@ -25,16 +25,16 @@ export default defineConfig(({ mode }) => {
     if (request.url?.startsWith("/api/")) {
       response.setHeader("Cache-Control", "no-store");
       const path = request.url.split("?")[0];
-      const isPaymentWrite = (
-        (request.method === "POST" && /^\/api\/bills\/\d+\/payments$/.test(path)) ||
+      const isWrite = (
+        (request.method === "POST" && /^\/api\/(?:bills\/\d+\/payments|sync\/run)$/.test(path)) ||
         (request.method === "PATCH" && /^\/api\/bills\/\d+\/payments\/\d+$/.test(path))
       );
-      if (request.method !== "GET" && !isPaymentWrite) {
+      if (request.method !== "GET" && !isWrite) {
         response.writeHead(405);
         response.end();
         return;
       }
-      if (isPaymentWrite && (
+      if (isWrite && (
         request.headers.origin !== `http://${request.headers.host}` ||
         !request.headers["content-type"]?.startsWith("application/json")
       )) {

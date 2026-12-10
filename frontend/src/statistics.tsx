@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { BarChart3, ChevronRight, CreditCard, FileText, ReceiptText, Wallet, Zap } from "lucide-react";
+import { CsvExport } from "./dashboard-actions";
 import {
   category, formatMoney, latestPerAccount, monthLabel, monthlyBills, offsetMonth,
   readApi, totals, type Bill, type BillDetail, type Transaction,
@@ -161,6 +162,7 @@ export function Statistics({ bills, month, monthPicker }: { bills: Bill[]; month
           </select>
         </label>}
         {monthPicker}
+        <CsvExport month={month} />
       </div>}
     </div>
     {!currency ? <div className="card panel stats-empty-page">

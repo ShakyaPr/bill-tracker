@@ -5,6 +5,7 @@ variables:
   bearerToken: ""
   billId: "1"
   paymentId: "1"
+  syncRunId: "1"
   paymentAmount: "100.00"
   paymentDate: "2026-12-07"
   idempotencyKey: "replace-per-payment"

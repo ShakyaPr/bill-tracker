@@ -1,14 +1,18 @@
 import json
+import logging
 import re
 import secrets
-from contextlib import asynccontextmanager
+from calendar import monthrange
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import asynccontextmanager, nullcontext
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query, Response
 from fastapi import Path as ApiPath
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, field_validator
@@ -24,13 +28,16 @@ from bill_inbox.db import (
     Mailbox,
     Message,
     Payment,
+    SyncInProgress,
     SyncRun,
     database,
     sessions,
     utcnow,
 )
+from bill_inbox.exports import csv_download
 from bill_inbox.gmail import Google, GoogleError, consume_state, oauth_url
 from bill_inbox.settlements import supersede_confirmation
+from bill_inbox.sync import Sync
 
 BillID = Annotated[int, ApiPath(ge=1)]
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -62,6 +69,18 @@ BILL_FIELDS = (
     "due_date",
 )
 MONEY_PATTERN = re.compile(r"\d{1,12}(\.\d{1,2})?")
+logger = logging.getLogger(__name__)
+
+
+def export_period(month: str | None):
+    if month is None:
+        return literal(True)
+    try:
+        first = date.fromisoformat(f"{month}-01")
+    except ValueError:
+        raise HTTPException(422, "invalid_billing_month") from None
+    last = first.replace(day=monthrange(first.year, first.month)[1])
+    return Bill.period_end.between(first, last)
 
 
 class PaymentInput(BaseModel):
@@ -157,11 +176,15 @@ def create_app(
     engine = engine or database(settings)
     db = sessions(engine)
     bearer = HTTPBearer(auto_error=False)
+    sync_job_lock = Lock()
+    sync_job: Future | None = None
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         try:
-            yield
+            with ThreadPoolExecutor(max_workers=1, thread_name_prefix="gmail-sync") as executor:
+                app.state.sync_executor = executor
+                yield
         finally:
             if owns_engine:
                 engine.dispose()
@@ -184,6 +207,135 @@ def create_app(
             )
 
     router = APIRouter(prefix="/v1", dependencies=[Depends(require_token)])
+
+    def run_gmail_sync(started: Future[int]) -> None:
+        client_context = (
+            nullcontext(google_client)
+            if google_client is not None
+            else httpx.Client(timeout=30, trust_env=False)
+        )
+        with client_context as client:
+            Sync(settings, engine, Google(settings, client)).run(on_start=started.set_result)
+
+    def finish_sync_job(job: Future, started: Future[int]) -> None:
+        error = job.exception()
+        if error and not isinstance(error, SyncInProgress):
+            logger.error("Manual Gmail sync failed (%s).", type(error).__name__)
+        if not started.done():
+            rejection = (
+                HTTPException(409, "sync_in_progress")
+                if isinstance(error, SyncInProgress)
+                else HTTPException(503, "sync_start_failed")
+            )
+            started.set_exception(rejection)
+
+    @router.post("/sync/run", status_code=202)
+    def start_sync() -> dict:
+        nonlocal sync_job
+        started: Future[int] = Future()
+        with sync_job_lock:
+            if sync_job is not None and not sync_job.done():
+                raise HTTPException(409, "sync_in_progress")
+            sync_job = app.state.sync_executor.submit(run_gmail_sync, started)
+            sync_job.add_done_callback(lambda job: finish_sync_job(job, started))
+        return {"id": started.result()}
+
+    @router.get("/sync/runs/{run_id}")
+    def get_sync_run(run_id: Annotated[int, ApiPath(ge=1)]) -> dict:
+        with db() as session:
+            run = session.get(SyncRun, run_id)
+            if run is None:
+                raise HTTPException(404, "sync_run_not_found")
+            return columns(run, RUN_FIELDS)
+
+    @router.get("/exports/{dataset}.csv", response_class=Response)
+    def export_csv(
+        dataset: Literal["bills", "transactions"],
+        month: Annotated[str | None, Query(pattern=r"^[0-9]{4}-(0[1-9]|1[0-2])$")] = None,
+    ) -> Response:
+        period = export_period(month)
+        filename = f"bill-tracker-{dataset}-{month or 'all'}.csv"
+        with db() as session:
+            if dataset == "bills":
+                paid_totals = payment_totals()
+                paid, state = payment_values(paid_totals)
+                query = (
+                    select(Bill, paid, state)
+                    .outerjoin(paid_totals, paid_totals.c.bill_id == Bill.id)
+                    .where(period)
+                    .order_by(Bill.period_end, Bill.id)
+                )
+                return csv_download(
+                    filename,
+                    (
+                        *BILL_FIELDS,
+                        "amount_due",
+                        "minimum_payment",
+                        "recorded_paid",
+                        "recorded_remaining",
+                        "payment_status",
+                    ),
+                    (
+                        (
+                            *columns(bill, BILL_FIELDS).values(),
+                            bill.amount_due,
+                            bill.minimum_payment,
+                            recorded,
+                            max(bill.amount_due - recorded, Decimal(0)),
+                            status,
+                        )
+                        for bill, recorded, status in session.execute(query)
+                    ),
+                )
+
+            query = (
+                select(Bill, BillTransaction)
+                .join(BillTransaction, BillTransaction.bill_id == Bill.id)
+                .where(period)
+                .order_by(BillTransaction.transaction_date, BillTransaction.id)
+            )
+            return csv_download(
+                filename,
+                (
+                    "transaction_id",
+                    "bill_id",
+                    "provider",
+                    "source_id",
+                    "account_ref",
+                    "period_end",
+                    "transaction_date",
+                    "posted_date",
+                    "description",
+                    "amount",
+                    "currency",
+                    "original_amount",
+                    "original_currency",
+                    "installment_kind",
+                    "installment_current",
+                    "installment_total",
+                ),
+                (
+                    (
+                        item.id,
+                        bill.id,
+                        bill.provider,
+                        bill.source_id,
+                        bill.account_ref,
+                        bill.period_end,
+                        item.transaction_date,
+                        item.posted_date,
+                        item.description,
+                        item.amount,
+                        bill.currency,
+                        item.original_amount,
+                        item.original_currency,
+                        (item.installment or {}).get("kind"),
+                        ((item.installment or {}).get("progress") or {}).get("current"),
+                        ((item.installment or {}).get("progress") or {}).get("total"),
+                    )
+                    for bill, item in session.execute(query)
+                ),
+            )
 
     @router.post("/gmail/connect")
     def connect() -> dict:

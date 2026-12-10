@@ -28,7 +28,7 @@ REVOKE CONNECT ON DATABASE bill_tracker FROM PUBLIC;
 \q
 ```
 
-The application's connection URL will look like this. Percent-encode any special characters in the password used in the URL.
+The application's connection URL will look like this. Percent-encode special characters in the password segment. For example, a password of `demo@word` becomes `demo%40word` in the URL. Keep the final `@` as the separator before the hostname. [SQLAlchemy URL escaping](https://docs.sqlalchemy.org/en/20/core/engines.html#escaping-special-characters-such-as-signs-in-passwords)
 
 ```text
 postgresql+psycopg://bill_tracker_app:PASSWORD@INTERNAL_POSTGRES_HOST:5432/bill_tracker
@@ -107,6 +107,7 @@ Keep the dump private. To reuse an existing Gmail connection after restoring, us
 
 | Symptom | Check |
 | --- | --- |
+| PostgreSQL hostname in the error contains `@` | Check for an unescaped `@` in the password segment of `BILL_INBOX_DATABASE_URL`. Encode it as `%40`, save the environment setting, and redeploy. If the error exposed part of the password, replace the application role's password. |
 | Cannot resolve or reach PostgreSQL | Use the database's internal hostname and port. Verify the database and app share a Docker network. |
 | PostgreSQL password authentication fails | Verify the new application role and password. Percent-encode password characters when building the URL. |
 | Compose cannot find a bind mount | Verify both file names under **Advanced → Mounts**. Mounted files must be readable by the app's container user, UID 10001. |

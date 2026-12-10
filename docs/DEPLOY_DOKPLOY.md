@@ -70,6 +70,8 @@ Keep the dump private. To reuse an existing Gmail connection after restoring, us
 
 ## 4. Register the HTTPS Gmail callback
 
+For a new installation, follow the [Gmail OAuth setup guide](GMAIL_OAUTH.md) to create your own Google project and Web OAuth client. If you are moving an existing Bill Tracker deployment to this VPS and keeping the same Google client, follow the steps below.
+
 1. In Google Cloud Console, open **Google Auth Platform → Clients** and select the existing **Web application** client.
 2. Add `https://bills.example.com/auth/google/callback` to **Authorized redirect URIs**, substituting your own hostname. Keep your localhost URI if you still use it for development.
 3. Save the client and download its JSON for the Dokploy file mount. Confirm that its `web.redirect_uris` list includes the exact HTTPS callback. If you use an existing private copy of the JSON, update the list there after registering the URL in Google Cloud.

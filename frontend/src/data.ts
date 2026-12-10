@@ -26,6 +26,10 @@ export interface Transaction {
   currency: string;
   original_currency: string | null;
   original_amount: string | null;
+  installment: {
+    kind: "charges" | "fees" | "credits";
+    progress: { current: number; total: number } | null;
+  } | null;
 }
 
 export interface Payment {

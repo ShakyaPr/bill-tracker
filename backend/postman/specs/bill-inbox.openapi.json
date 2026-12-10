@@ -918,6 +918,13 @@
                 "type": "null"
               }
             ]
+          },
+          "installment": {
+            "description": "Stored installment details for a recognized transaction.",
+            "anyOf": [
+              { "$ref": "#/components/schemas/Installment" },
+              { "type": "null" }
+            ]
           }
         },
         "required": [
@@ -929,8 +936,33 @@
           "amount",
           "currency",
           "original_amount",
-          "original_currency"
+          "original_currency",
+          "installment"
         ]
+      },
+      "Installment": {
+        "type": "object",
+        "required": ["kind", "progress"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["charges", "fees", "credits"]
+          },
+          "progress": {
+            "description": "The current installment and plan length as printed by the bank.",
+            "anyOf": [
+              {
+                "type": "object",
+                "required": ["current", "total"],
+                "properties": {
+                  "current": { "type": "integer", "minimum": 1 },
+                  "total": { "type": "integer", "minimum": 1 }
+                }
+              },
+              { "type": "null" }
+            ]
+          }
+        }
       }
     }
   }

@@ -354,6 +354,7 @@ def create_app(
                                 "transaction_date",
                                 "description",
                                 "original_currency",
+                                "installment",
                             ),
                         ),
                         "amount": f"{item.amount:.2f}",

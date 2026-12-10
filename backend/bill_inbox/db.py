@@ -6,6 +6,7 @@ from decimal import Decimal
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     Index,
@@ -125,6 +126,9 @@ class BillTransaction(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     original_amount: Mapped[Decimal | None] = mapped_column(Numeric(14, 2))
     original_currency: Mapped[str | None] = mapped_column(String(3))
+    installment: Mapped[dict | None] = mapped_column(
+        JSONB, Computed("bill_transaction_installment(description, amount)", persisted=True)
+    )
 
 
 class Attachment(Base):

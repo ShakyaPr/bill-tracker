@@ -2,10 +2,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { BarChart3, ChevronRight, CreditCard, FileText, ReceiptText, Wallet, Zap } from "lucide-react";
 import {
   category, formatMoney, latestPerAccount, monthLabel, monthlyBills, offsetMonth,
-  readApi, totals, type Bill, type BillDetail,
+  readApi, totals, type Bill, type BillDetail, type Transaction,
 } from "./data";
 import { InstallmentAmounts } from "./installment-amounts";
-import { classifyInstallment, installmentTotals, type Installment } from "./installments";
+import { installmentTotals } from "./installments";
 
 const categories = ["Cards", "Utilities"] as const;
 const percent = new Intl.NumberFormat("en-LK", { style: "percent", maximumFractionDigits: 1 });
@@ -46,19 +46,18 @@ function CardActivity({ statementIds, currency }: { statementIds: string; curren
   let debits = 0;
   let credits = 0;
   let count = 0;
-  const installmentEntries: Installment[] = [];
+  const installmentEntries: Transaction[] = [];
   const installmentStatements = [];
   for (const bill of complete) {
-    const entries: Installment[] = [];
+    const entries: Transaction[] = [];
     for (const transaction of bill.transactions) {
       const cents = Math.round(Number(transaction.amount) * 100);
       debits += Math.max(cents, 0);
       credits += Math.max(-cents, 0);
       count += 1;
-      const installment = classifyInstallment(transaction);
-      if (installment) {
-        entries.push(installment);
-        installmentEntries.push(installment);
+      if (transaction.installment) {
+        entries.push(transaction);
+        installmentEntries.push(transaction);
       }
     }
     if (entries.length) installmentStatements.push({ bill, amounts: installmentTotals(entries) });

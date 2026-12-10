@@ -630,8 +630,11 @@ def test_sampath_transaction_import_and_backfill(system):
         "18/06/26       Example online shop17/06/26       150.50(USD - 0.50)",
         "19/06/26       PAYMENT RECEIVED19/06/26          50.00CR",
         "19/06/26       EXAMPLE REFUND19/06/26            5.00(USD - 0.02)       CR",
-        "TOTAL DEBITS    301.00",
-        "TOTAL CREDITS   55.00CR",
+        "19/06/26       INSTALLMENT REPAYMENT 3/1219/06/26      90.00",
+        "19/06/26       INSTALLMENT PROCESSING FEE19/06/26       7.00",
+        "19/06/26       INSTALLMENT REVERSAL19/06/26              2.00CR",
+        "TOTAL DEBITS    398.00",
+        "TOTAL CREDITS   57.00CR",
     ]
     fake.documents["statement", "bill"] = pdf_data(make_pdf(summary + printed))
     assert worker.run().created_bills == 1
@@ -640,8 +643,28 @@ def test_sampath_transaction_import_and_backfill(system):
     detail = api.get(path, headers=auth(settings)).json()
     assert detail["transactions_status"] == "complete"
     entries = detail["transactions"]
-    assert [item["amount"] for item in entries] == ["150.50", "150.50", "-50.00", "-5.00"]
-    assert [item["position"] for item in entries] == [1, 2, 3, 4]
+    amounts = ["150.50", "150.50", "-50.00", "-5.00", "90.00", "7.00", "-2.00"]
+    installments = [
+        None,
+        None,
+        None,
+        None,
+        {"kind": "charges", "progress": {"current": 3, "total": 12}},
+        {"kind": "fees", "progress": None},
+        {"kind": "credits", "progress": None},
+    ]
+    assert [item["amount"] for item in entries] == amounts
+    assert [item["position"] for item in entries] == list(range(1, 8))
+    assert [item["installment"] for item in entries] == installments
+    with sessions(engine)() as session:
+        assert (
+            list(
+                session.scalars(
+                    select(BillTransaction.installment).order_by(BillTransaction.position)
+                )
+            )
+            == installments
+        )
     assert entries[3]["original_amount"] == "-0.02"
     assert entries[0]["original_currency"] == "USD"
     assert entries[0]["original_amount"] == "0.50"
@@ -657,7 +680,8 @@ def test_sampath_transaction_import_and_backfill(system):
     assert worker.backfill_transactions()["statements_completed"] == 1
     assert worker.backfill_transactions()["statements_checked"] == 0
     restored = api.get(path, headers=auth(settings)).json()["transactions"]
-    assert [item["amount"] for item in restored] == ["150.50", "150.50", "-50.00", "-5.00"]
+    assert [item["amount"] for item in restored] == amounts
+    assert [item["installment"] for item in restored] == installments
     assert (
         api.get("/v1/bills", headers=auth(settings)).json()["items"][0]["payment_status"]
         == "unconfirmed"

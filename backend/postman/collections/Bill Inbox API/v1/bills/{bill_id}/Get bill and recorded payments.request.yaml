@@ -32,3 +32,15 @@ scripts:
           pm.expect(item.amount).to.match(/^-?\d+\.\d{2}$/);
         });
       });
+      pm.test("Installment details include the category and optional progress", () => {
+        pm.response.json().transactions.forEach((item) => {
+          pm.expect(item).to.have.property("installment");
+          if (item.installment === null) return;
+          pm.expect(item.installment.kind).to.be.oneOf(["charges", "fees", "credits"]);
+          pm.expect(item.installment).to.have.property("progress");
+          if (item.installment.progress === null) return;
+          const { current, total } = item.installment.progress;
+          pm.expect(Number.isInteger(current) && Number.isInteger(total)).to.be.true;
+          pm.expect(current).to.be.within(1, total);
+        });
+      });

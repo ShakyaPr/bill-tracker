@@ -13,7 +13,7 @@ import {
   type Bill, type BillDetail, type Payment, type PaymentStatus, type SyncStatus, type Totals,
 } from "./data";
 import { InstallmentAmounts } from "./installment-amounts";
-import { classifyInstallment, installmentTotals } from "./installments";
+import { installmentTotals } from "./installments";
 import { Statistics } from "./statistics";
 import "./styles.css";
 
@@ -226,14 +226,14 @@ function StatementTransactions({ bill, showInstallments }: { bill: BillDetail; s
   useEffect(() => {
     if (showInstallments) section.current?.focus();
   }, [showInstallments]);
-  const transactions = bill.transactions.map((item) => ({ item, installment: classifyInstallment(item) }));
-  const installmentCount = transactions.filter(({ installment }) => installment !== null).length;
+  const transactions = bill.transactions;
+  const installmentCount = transactions.filter(({ installment }) => installment).length;
   const search = query.trim().toLocaleLowerCase();
-  const matches = transactions.filter(({ item, installment }) => {
+  const matches = transactions.filter(({ description, installment }) => {
     const matchesFilter = filter === "All" || (filter === "Installments" ? installment : !installment);
-    return matchesFilter && item.description.toLocaleLowerCase().includes(search);
+    return matchesFilter && description.toLocaleLowerCase().includes(search);
   });
-  const installmentAmounts = installmentTotals(matches.map(({ installment }) => installment));
+  const installmentAmounts = installmentTotals(matches);
   const emptyTitle = search ? "No matching transactions"
     : bill.transactions_status === "needs_review" ? "Transaction import needs review"
     : !transactions.length ? "No itemized transactions"
@@ -256,13 +256,13 @@ function StatementTransactions({ bill, showInstallments }: { bill: BillDetail; s
     </div>}
     {matches.length ? <div className="table-scroll"><table className="transactions-table">
       <thead><tr><th scope="col">Transaction date</th><th scope="col">Posted</th><th scope="col">Description</th><th scope="col">Amount</th></tr></thead>
-      <tbody>{matches.map(({ item, installment }) => <tr key={item.id}>
+      <tbody>{matches.map((item) => <tr key={item.id}>
         <td>{dateLabel(item.transaction_date)}<small className="transaction-posted-mobile">Posted {dateLabel(item.posted_date)}</small></td>
         <td>{dateLabel(item.posted_date)}</td>
         <td className="transaction-description">{item.description}
-          {installment && <small className="installment-tag">
-            {installment.kind === "fees" ? "Installment fee or interest" : installment.kind === "credits" ? "Installment credit" : "Installment"}
-            {installment.progress && ` · ${installment.progress.current} of ${installment.progress.total}`}
+          {item.installment && <small className="installment-tag">
+            {item.installment.kind === "fees" ? "Installment fee or interest" : item.installment.kind === "credits" ? "Installment credit" : "Installment"}
+            {item.installment.progress && ` · ${item.installment.progress.current} of ${item.installment.progress.total}`}
           </small>}
         </td>
         <td className={`table-money ${Number(item.amount) < 0 ? "credit" : ""}`}>{formatMoney(item.amount, item.currency)}

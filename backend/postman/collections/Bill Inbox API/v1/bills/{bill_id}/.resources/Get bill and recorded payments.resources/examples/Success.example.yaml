@@ -54,6 +54,25 @@ response:
           "attachment_id": 3906
         },
         "source_id": "string",
-        "statement_date": "1994-10-03"
+        "statement_date": "1994-10-03",
+        "transactions": [
+          {
+            "id": 10,
+            "position": 1,
+            "posted_date": "2015-04-26",
+            "transaction_date": "2015-04-25",
+            "description": "EXAMPLE INSTALLMENT REPAYMENT 3/12",
+            "amount": "900.00",
+            "currency": "LKR",
+            "original_amount": null,
+            "original_currency": null,
+            "installment": {
+              "kind": "charges",
+              "progress": { "current": 3, "total": 12 }
+            }
+          }
+        ],
+        "transactions_status": "complete",
+        "transactions_issue": null
       }
 order: 1000

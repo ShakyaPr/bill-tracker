@@ -12,15 +12,17 @@ import {
   monthlyBills, offsetMonth, readApi, savePayment, statusLabels, todayInColombo, totals,
   type Bill, type BillDetail, type Payment, type PaymentStatus, type SyncStatus, type Totals,
 } from "./data";
+import { InstallmentAmounts } from "./installment-amounts";
+import { classifyInstallment, installmentTotals } from "./installments";
 import { Statistics } from "./statistics";
 import "./styles.css";
 
-type Route = { view: "monthly" | "statistics" } | { view: "statement"; id: number };
+type Route = { view: "monthly" | "statistics" } | { view: "statement"; id: number; showInstallments: boolean };
 type Filter = "All" | "Cards" | "Utilities";
 
 function currentRoute(): Route {
-  const statement = /^#statement\/(\d+)$/.exec(location.hash);
-  if (statement) return { view: "statement", id: Number(statement[1]) };
+  const statement = /^#statement\/(\d+)(\/installments)?$/.exec(location.hash);
+  if (statement) return { view: "statement", id: Number(statement[1]), showInstallments: Boolean(statement[2]) };
   return { view: location.hash === "#statistics" ? "statistics" : "monthly" };
 }
 
@@ -215,18 +217,74 @@ function PaymentPanel({ bill, onUpdated }: { bill: BillDetail; onUpdated: (value
   </section>;
 }
 
-function Statement({ id, onPaymentSaved }: { id: number; onPaymentSaved: (bill: Bill) => void }) {
+const transactionFilters = ["All", "Installments", "Other"] as const;
+
+function StatementTransactions({ bill, showInstallments }: { bill: BillDetail; showInstallments: boolean }) {
+  const [filter, setFilter] = useState<typeof transactionFilters[number]>(showInstallments ? "Installments" : "All");
+  const [query, setQuery] = useState("");
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (showInstallments) section.current?.focus();
+  }, [showInstallments]);
+  const transactions = bill.transactions.map((item) => ({ item, installment: classifyInstallment(item) }));
+  const installmentCount = transactions.filter(({ installment }) => installment !== null).length;
+  const search = query.trim().toLocaleLowerCase();
+  const matches = transactions.filter(({ item, installment }) => {
+    const matchesFilter = filter === "All" || (filter === "Installments" ? installment : !installment);
+    return matchesFilter && item.description.toLocaleLowerCase().includes(search);
+  });
+  const installmentAmounts = installmentTotals(matches.map(({ installment }) => installment));
+  const emptyTitle = search ? "No matching transactions"
+    : bill.transactions_status === "needs_review" ? "Transaction import needs review"
+    : !transactions.length ? "No itemized transactions"
+    : filter === "Installments" ? "No installment entries detected"
+    : "No other transactions";
+
+  return <section className="card panel statements-panel transaction-panel" aria-labelledby="transaction-heading" ref={section} tabIndex={-1}>
+    <div className="section-heading statement-heading">
+      <div><h2 id="transaction-heading">Transactions</h2><p>{matches.length} {matches.length === 1 ? "entry" : "entries"}{filter !== "All" || search ? ` of ${transactions.length}` : ""}</p></div>
+      <label className="search"><Search size={17} /><input type="search" aria-label="Search transactions" placeholder="Search transactions" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+    </div>
+    {transactions.length > 0 && <div className="transaction-filters">
+      <div className="filters" role="group" aria-label="Filter transactions">
+        {transactionFilters.map((value) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>
+          {value}{value === "Installments" ? ` (${installmentCount})` : ""}
+        </button>)}
+      </div>
+      {filter === "Installments" && installmentAmounts.count > 0 &&
+        <InstallmentAmounts totals={installmentAmounts} currency={bill.currency} />}
+    </div>}
+    {matches.length ? <div className="table-scroll"><table className="transactions-table">
+      <thead><tr><th scope="col">Transaction date</th><th scope="col">Posted</th><th scope="col">Description</th><th scope="col">Amount</th></tr></thead>
+      <tbody>{matches.map(({ item, installment }) => <tr key={item.id}>
+        <td>{dateLabel(item.transaction_date)}<small className="transaction-posted-mobile">Posted {dateLabel(item.posted_date)}</small></td>
+        <td>{dateLabel(item.posted_date)}</td>
+        <td className="transaction-description">{item.description}
+          {installment && <small className="installment-tag">
+            {installment.kind === "fees" ? "Installment fee or interest" : installment.kind === "credits" ? "Installment credit" : "Installment"}
+            {installment.progress && ` · ${installment.progress.current} of ${installment.progress.total}`}
+          </small>}
+        </td>
+        <td className={`table-money ${Number(item.amount) < 0 ? "credit" : ""}`}>{formatMoney(item.amount, item.currency)}
+          {item.original_amount !== null && item.original_currency && <small>{formatMoney(item.original_amount, item.original_currency)}</small>}
+        </td>
+      </tr>)}</tbody>
+    </table></div> : <Blank icon={<ReceiptText size={22} />} title={emptyTitle} />}
+  </section>;
+}
+
+function Statement({ id, showInstallments, onPaymentSaved }: {
+  id: number; showInstallments: boolean; onPaymentSaved: (bill: Bill) => void;
+}) {
   const [bill, setBill] = useState<BillDetail | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
-  const [query, setQuery] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     readApi<BillDetail>(`bills/${id}`, controller.signal).then(setBill)
       .catch((reason: Error) => { if (!controller.signal.aborted) setError(reason.message); });
     return () => controller.abort();
   }, [id, attempt]);
-  const matches = bill?.transactions?.filter((item) => item.description.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) ?? [];
   return <>
     <a className="back-link" href="#monthly"><ArrowLeft size={16} /> Monthly overview</a>
     {!bill && (error ? <section className="card panel"><Blank icon={<CircleAlert size={22} />} title={error}>
@@ -245,15 +303,7 @@ function Statement({ id, onPaymentSaved }: { id: number; onPaymentSaved: (bill: 
         <div><span>Due date</span><strong>{bill.due_date ? dateLabel(bill.due_date) : "Unavailable on statement"}</strong></div>
       </section>
       <PaymentPanel bill={bill} onUpdated={(updated) => { setBill(updated); onPaymentSaved(updated); }} />
-      {category(bill) === "Cards" && <section className="card panel statements-panel" aria-labelledby="transaction-heading">
-        <div className="section-heading statement-heading"><div><h2 id="transaction-heading">Transactions</h2><p>{matches.length} {matches.length === 1 ? "entry" : "entries"}{query.trim() ? ` of ${bill.transactions?.length ?? 0}` : ""}</p></div>
-          <label className="search"><Search size={17} /><input type="search" aria-label="Search transactions" placeholder="Search transactions" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
-        </div>
-        {matches.length ? <div className="table-scroll"><table><thead><tr><th scope="col">Transaction date</th><th scope="col">Posted</th><th scope="col">Description</th><th scope="col">Amount</th></tr></thead>
-          <tbody>{matches.map((item) => <tr key={item.id}><td>{dateLabel(item.transaction_date)}</td><td>{dateLabel(item.posted_date)}</td><td className="transaction-description">{item.description}</td>
-            <td className={`table-money ${Number(item.amount) < 0 ? "credit" : ""}`}>{formatMoney(item.amount, item.currency)}{item.original_amount !== null && item.original_currency && <small>{formatMoney(item.original_amount, item.original_currency)}</small>}</td>
-          </tr>)}</tbody></table></div> : <Blank icon={<ReceiptText size={22} />} title={query.trim() ? "No matching transactions" : bill.transactions_status === "needs_review" ? "Transaction import needs review" : "No itemized transactions"} />}
-      </section>}
+      {category(bill) === "Cards" && <StatementTransactions bill={bill} showInstallments={showInstallments} />}
     </>}
   </>;
 }
@@ -324,7 +374,7 @@ function App() {
           : loading ? <div className="card panel loading" role="status">Loading your bills…</div>
           : route.view === "monthly" ? <Dashboard bills={bills} month={selected} months={months} onMonth={onMonth} />
           : <Statistics bills={bills} month={selected} monthPicker={<MonthPicker month={selected} months={months} onChange={onMonth} />} />)}
-        {route.view === "statement" && <Statement key={`${route.id}-${refresh}`} id={route.id}
+        {route.view === "statement" && <Statement key={`${route.id}-${route.showInstallments}-${refresh}`} id={route.id} showInstallments={route.showInstallments}
           onPaymentSaved={(updated) => setBills((previous) => previous.map((bill) => bill.id === updated.id ? updated : bill))} />}
       </main>
     </div>

@@ -1,9 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { BarChart3, CreditCard, FileText, ReceiptText, Wallet, Zap } from "lucide-react";
+import { BarChart3, ChevronRight, CreditCard, FileText, ReceiptText, Wallet, Zap } from "lucide-react";
 import {
   category, formatMoney, latestPerAccount, monthLabel, monthlyBills, offsetMonth,
   readApi, totals, type Bill, type BillDetail,
 } from "./data";
+import { InstallmentAmounts } from "./installment-amounts";
+import { classifyInstallment, installmentTotals, type Installment } from "./installments";
 
 const categories = ["Cards", "Utilities"] as const;
 const percent = new Intl.NumberFormat("en-LK", { style: "percent", maximumFractionDigits: 1 });
@@ -44,14 +46,24 @@ function CardActivity({ statementIds, currency }: { statementIds: string; curren
   let debits = 0;
   let credits = 0;
   let count = 0;
+  const installmentEntries: Installment[] = [];
+  const installmentStatements = [];
   for (const bill of complete) {
+    const entries: Installment[] = [];
     for (const transaction of bill.transactions) {
       const cents = Math.round(Number(transaction.amount) * 100);
       debits += Math.max(cents, 0);
       credits += Math.max(-cents, 0);
       count += 1;
+      const installment = classifyInstallment(transaction);
+      if (installment) {
+        entries.push(installment);
+        installmentEntries.push(installment);
+      }
     }
+    if (entries.length) installmentStatements.push({ bill, amounts: installmentTotals(entries) });
   }
+  const installments = installmentTotals(installmentEntries);
 
   return <section className="card panel" aria-labelledby="card-activity-heading">
     <div className="section-heading">
@@ -70,6 +82,25 @@ function CardActivity({ statementIds, currency }: { statementIds: string; curren
             {count} {count === 1 ? "entry" : "entries"} from {complete.length} of {results.length} card {results.length === 1 ? "statement" : "statements"}.
             {complete.length > 0 && " Credits can include both refunds and card payments."}
           </p>
+          {complete.length > 0 && <section className="stats-installments" aria-labelledby="installments-heading">
+            <div className="stats-installments-heading">
+              <h3 id="installments-heading">Installments</h3>
+              {installments.count > 0 && <span>{installments.count} {installments.count === 1 ? "entry" : "entries"}</span>}
+            </div>
+            {installments.count > 0 ? <>
+              <InstallmentAmounts totals={installments} currency={currency} otherDebits={debits - installments.charges - installments.fees} />
+              <div className="installment-statements">
+                {installmentStatements.map(({ bill, amounts }) => <a key={bill.id} className="provider-row" href={`#statement/${bill.id}/installments`}>
+                  <span className="provider-name"><strong>{bill.provider}</strong><small>{bill.account_ref} · {amounts.count} {amounts.count === 1 ? "entry" : "entries"}</small></span>
+                  <span className="provider-total">
+                    {amounts.charges + amounts.fees > 0 && formatMoney((amounts.charges + amounts.fees) / 100, currency)}
+                    {amounts.credits > 0 && <small>{formatMoney(amounts.credits / 100, currency)} in credits</small>}
+                  </span>
+                  <ChevronRight size={16} />
+                </a>)}
+              </div>
+            </> : <p className="stats-empty">No installments detected in the available statements.</p>}
+          </section>}
           {failed && <div className="stats-retry">
             <p>Some statements could not load.</p>
             <button type="button" className="text-button" onClick={() => {

@@ -142,6 +142,31 @@ td:not(.transaction-description) { white-space: nowrap; }
 .search input { width: min(165px, 35vw); min-width: 0; border: 0; background: transparent; color: #253c32; font-size: 13px; }
 .search input::placeholder { color: #64766d; }
 .transaction-description { min-width: 150px; max-width: 530px; overflow-wrap: anywhere; }
+.transaction-panel:focus-visible { outline: 2px solid #428e70; outline-offset: 3px; }
+.transaction-filters { display: grid; justify-items: start; gap: 10px; padding: 0 21px 13px; }
+.transaction-panel .table-money, .transaction-panel th:last-child { text-align: right; }
+.transaction-posted-mobile { display: none; }
+.installment-tag {
+  display: table;
+  margin-top: 4px;
+  padding: 3px 7px;
+  border-radius: 5px;
+  color: #315a49;
+  background: #eaf3ed;
+  font-size: 11px;
+  font-weight: 650;
+}
+.installment-amounts { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); width: 100%; gap: 8px; margin: 0; }
+.installment-amounts > div { display: grid; gap: 4px; align-content: center; background: #eef5f0; border-radius: 8px; padding: 10px 11px; }
+.installment-amounts dt { color: #4c6859; font-size: 12px; }
+.installment-amounts dd { margin: 0; font: 800 clamp(16px, 2vw, 21px)/1.2 var(--title-font); overflow-wrap: anywhere; }
+.stats-installments { margin-top: 15px; padding-top: 13px; border-top: 1px solid var(--line); }
+.stats-installments-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.stats-installments-heading h3 { margin: 0; font: 800 16px/1.25 var(--title-font); }
+.stats-installments-heading span { color: var(--muted); font-size: 12px; }
+.installment-statements { margin-top: 4px; }
+.installment-statements .provider-row { padding: 9px 3px; }
+.installment-statements .provider-row + .provider-row { border-top: 1px solid var(--line); }
 .statistics { --chart-green: #6d9c88; --chart-selected: #2d7457; --chart-gold: #c19848; }
 .statistics .page-heading { flex-wrap: wrap; }
 .stats-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -260,6 +285,11 @@ td:not(.transaction-description) { white-space: nowrap; }
   .search { width: 100%; }
   .search input { width: 100%; }
   .detail-heading .status { margin-left: 0; }
+  .transaction-filters { padding-inline: 14px; }
+  .transactions-table :is(th, td):nth-child(2) { display: none; }
+  .transactions-table .transaction-description { min-width: 106px; }
+  .transaction-posted-mobile { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
+  .installment-amounts { grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); }
   .stats-grid { grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; }
   .stats-panel-body, .stats-chart-note { padding-inline: 14px; }
   .stats-trend { padding-inline: 9px; }

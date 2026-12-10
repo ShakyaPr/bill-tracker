@@ -4,7 +4,7 @@ A dashboard for checking monthly bills, seeing recorded payment status, and open
 
 - `backend/` contains the FastAPI service, Gmail sync, and PostgreSQL migrations.
 - `frontend/` contains the React and TypeScript dashboard.
-- Expense Statistics compares six months of billed balances, breaks down the selected month by provider and category, and shows debits and credits from complete card statements. It displays each currency separately.
+- Expense Statistics compares six months of billed balances, breaks down the selected month by provider and category, and shows debits, credits, and installment amounts from complete card statements. It displays each currency separately.
 
 ## Run locally
 
@@ -39,3 +39,5 @@ Follow the [Dokploy deployment guide](docs/DEPLOY_DOKPLOY.md) to use your existi
 ## How the dashboard counts bills
 
 A statement belongs to the month in which its billing period ends. The totals use the latest statement per account and currency in that month, and currencies are shown separately. The statements table includes earlier statements for the same account. The overview opens to the latest billing month available. The payment panel always shows the latest statement for each account, even when providers have different billing months. Earlier statements remain available from the month picker. Open a statement and choose **Record payment** to enter a payment amount and date, or **Edit** next to a manual entry. Unconfirmed means no payment was recorded in the tracker. Historical settlement confirmations have no payment date. Adding or editing a later manual payment replaces the confirmation for balance calculations. The dashboard then uses the total of recorded payments for that statement. Credits and refunds in a bank statement appear in the transaction list.
+
+On card statements, use **Transactions → Installments** to find entries identified by their bank descriptions. The dashboard shows installment numbers when the statement includes them and separates installment charges, related fees and interest, and credits. In **Expense Statistics → Card statement activity → Installments**, select a statement to open its installment entries.

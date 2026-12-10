@@ -1,0 +1,27 @@
+$kind: http-request
+url: "{{baseUrl}}/v1/bills/:bill_id/payments/:payment_id"
+method: PATCH
+headers:
+  Content-Type: application/json
+pathVariables:
+  - key: bill_id
+    value: "{{billId}}"
+  - key: payment_id
+    value: "{{paymentId}}"
+body:
+  type: json
+  content: |-
+    {
+      "amount": "125.00",
+      "payment_date": "{{paymentDate}}"
+    }
+order: 3000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("The existing payment amount was updated", () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().amount).to.eql("125.00");
+        pm.expect(String(pm.response.json().id)).to.eql(pm.collectionVariables.get("paymentId"));
+      });

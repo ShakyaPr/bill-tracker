@@ -152,7 +152,7 @@ class Payment(Base):
     bill_id: Mapped[int] = mapped_column(ForeignKey("bills.id"))
     idempotency_key: Mapped[str] = mapped_column(String(128))
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
-    payment_date: Mapped[date]
+    payment_date: Mapped[date | None]
 
 
 class SyncRun(Base):

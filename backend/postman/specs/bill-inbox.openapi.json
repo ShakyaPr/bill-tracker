@@ -343,6 +343,66 @@
           }
         }
       }
+    },
+    "/v1/bills/{bill_id}/payments/{payment_id}": {
+      "patch": {
+        "summary": "Update a recorded manual payment",
+        "description": "Set the amount and date of an existing manual payment. Historical settlement confirmations cannot be edited.",
+        "parameters": [
+          {
+            "name": "bill_id",
+            "in": "path",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "required": true
+          },
+          {
+            "name": "payment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "description": "Payment not found on this bill"
+          },
+          "409": {
+            "description": "Historical settlement confirmation"
+          },
+          "422": {
+            "description": "Invalid request parameters"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -382,8 +442,16 @@
             "pattern": "^-?\\d{1,12}(\\.\\d{1,2})?$"
           },
           "payment_date": {
-            "type": "string",
-            "format": "date"
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A null date identifies a historical settlement confirmation with no known payment date."
           }
         },
         "required": [

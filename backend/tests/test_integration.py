@@ -2,7 +2,8 @@ import base64
 import json
 import os
 from collections import Counter
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -29,6 +30,7 @@ from bill_inbox.db import (
 )
 from bill_inbox.gmail import SCOPE, Google
 from bill_inbox.parsers import InformationalDocument, NeedsReview, extract_text, parse_statement
+from bill_inbox.settlements import settle_through
 from bill_inbox.sync import Sync
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -656,3 +658,48 @@ def test_sampath_transaction_import_and_backfill(system):
         api.get("/v1/bills", headers=auth(settings)).json()["items"][0]["payment_status"]
         == "unconfirmed"
     )
+
+
+def test_manual_payment_edits_and_historical_settlements(system):
+    settings, engine, fake, worker, api = system
+    state = connect(settings, api)
+    assert (
+        api.get("/auth/google/callback", params={"state": state, "code": "abc"}).status_code == 200
+    )
+    fake.pages = {("bank-label", None): (["statement"], None)}
+    fake.messages["statement"] = message(["bank-label"], "bank", [part("a", "bill")])
+    fake.documents["statement", "bill"] = pdf_data(make_pdf(CARD))
+    assert worker.run().created_bills == 1
+    headers = auth(settings)
+    path = "/v1/bills/1"
+    payment = {"amount": "1000.00", "payment_date": "2026-07-01"}
+    created = api.post(
+        path + "/payments", json=payment, headers={**headers, "Idempotency-Key": "manual"}
+    )
+    assert created.status_code == 201
+    manual_id = created.json()["id"]
+    edit_path = f"{path}/payments/{manual_id}"
+    assert (
+        api.patch(edit_path, json={**payment, "amount": "500.00"}, headers=headers).status_code
+        == 200
+    )
+    detail = api.get(path, headers=headers).json()
+    assert (detail["payment_status"], detail["recorded_paid"]) == ("partially_paid", "500.00")
+    assert settle_through(engine, date(2026, 5, 31)) == 0
+    assert settle_through(engine, date(2026, 11, 30)) == 1
+    assert settle_through(engine, date(2026, 11, 30)) == 0
+    detail = api.get(path, headers=headers).json()
+    assert (detail["payment_status"], detail["recorded_paid"]) == ("paid", "12345.67")
+    historical = next(item for item in detail["payments"] if item["payment_date"] is None)
+    assert historical["amount"] == "11845.67"
+    assert (
+        api.patch(f"{path}/payments/{historical['id']}", json=payment, headers=headers).status_code
+        == 409
+    )
+    assert (
+        api.patch(edit_path, json={**payment, "amount": "600.00"}, headers=headers).status_code
+        == 200
+    )
+    detail = api.get(path, headers=headers).json()
+    assert detail["recorded_paid"] == "12345.67"
+    assert sum(Decimal(item["amount"]) for item in detail["payments"]) == Decimal("12345.67")

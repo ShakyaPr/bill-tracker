@@ -28,10 +28,16 @@ export interface Transaction {
   original_amount: string | null;
 }
 
+export interface Payment {
+  id: number;
+  amount: string;
+  payment_date: string | null;
+}
+
 export interface BillDetail extends Bill {
   transactions: Transaction[];
   transactions_status: "complete" | "needs_review" | null;
-  payments: { id: number; amount: string; payment_date: string }[];
+  payments: Payment[];
 }
 
 export interface SyncStatus {
@@ -65,11 +71,31 @@ export async function allBills(signal: AbortSignal): Promise<Bill[]> {
   return bills;
 }
 
-export const localMonth = new Intl.DateTimeFormat("en-CA", {
-  year: "numeric", month: "2-digit", timeZone: "Asia/Colombo",
-}).formatToParts(new Date()).filter(({ type }) => type === "year" || type === "month")
-  .sort((a, b) => a.type === b.type ? 0 : a.type === "year" ? -1 : 1)
-  .map(({ value }) => value).join("-");
+export function todayInColombo(): string {
+  const formatter = new Intl.DateTimeFormat("en-CA", {
+    year: "numeric", month: "2-digit", day: "2-digit", timeZone: "Asia/Colombo",
+  });
+  const parts = new Map(formatter.formatToParts(new Date()).map(({ type, value }) => [type, value]));
+  return `${parts.get("year")}-${parts.get("month")}-${parts.get("day")}`;
+}
+
+export const localMonth = todayInColombo().slice(0, 7);
+
+export async function savePayment(
+  billId: number, input: { amount: string; payment_date: string }, requestKey: string, paymentId?: number,
+): Promise<void> {
+  const path = paymentId === undefined ? "" : `/${paymentId}`;
+  const response = await fetch(`/api/bills/${billId}/payments${path}`, {
+    method: paymentId === undefined ? "POST" : "PATCH",
+    headers: { "Content-Type": "application/json", "Idempotency-Key": requestKey },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) {
+    if (response.status === 422) throw new Error("Enter a valid payment amount and date.");
+    if (response.status === 404) throw new Error("This statement or payment could not be found.");
+    throw new Error("Could not save the payment. Try again.");
+  }
+}
 
 export function offsetMonth(month: string, offset: number): string {
   const [year, number] = month.split("-").map(Number);

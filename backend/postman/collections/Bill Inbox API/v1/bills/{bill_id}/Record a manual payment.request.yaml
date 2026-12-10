@@ -33,4 +33,5 @@ scripts:
       pm.test("Payment returns the stored record", () => {
         pm.response.to.have.status(201);
         pm.expect(pm.response.json().id).to.be.a("number");
+        pm.collectionVariables.set("paymentId", String(pm.response.json().id));
       });

@@ -101,8 +101,14 @@ def bill_json(bill: Bill, paid: Decimal, payment_status: PaymentStatus) -> dict:
 
 
 def payment_totals():
+    manual_total = func.coalesce(
+        func.sum(Payment.amount).filter(Payment.payment_date.is_not(None)), 0
+    )
+    confirmed_total = func.coalesce(
+        func.max(Payment.amount).filter(Payment.payment_date.is_(None)), 0
+    )
     return (
-        select(Payment.bill_id, func.sum(Payment.amount).label("paid"))
+        select(Payment.bill_id, func.greatest(manual_total, confirmed_total).label("paid"))
         .group_by(Payment.bill_id)
         .subquery()
     )
@@ -299,7 +305,22 @@ def create_app(
                 select(Payment)
                 .where(Payment.bill_id == bill_id)
                 .order_by(Payment.payment_date, Payment.id)
+            ).all()
+            manual_payments = [payment for payment in payments if payment.payment_date is not None]
+            payment_records = [payment_json(payment) for payment in manual_payments]
+            manual_total = sum((payment.amount for payment in manual_payments), Decimal(0))
+            confirmation = max(
+                (payment for payment in payments if payment.payment_date is None),
+                key=lambda payment: payment.amount,
+                default=None,
             )
+            if confirmation is not None and confirmation.amount > manual_total:
+                payment_records.append(
+                    {
+                        **payment_json(confirmation),
+                        "amount": f"{confirmation.amount - manual_total:.2f}",
+                    }
+                )
             transactions = session.scalars(
                 select(BillTransaction)
                 .where(BillTransaction.bill_id == bill_id)
@@ -308,7 +329,7 @@ def create_app(
             bill = row[0]
             return {
                 **bill_json(*row),
-                "payments": [payment_json(item) for item in payments],
+                "payments": payment_records,
                 "transactions_status": bill.transactions_status,
                 "transactions_issue": bill.transactions_issue,
                 "transactions": [
@@ -347,7 +368,7 @@ def create_app(
             raise HTTPException(422, "invalid_idempotency_key")
         amount = Decimal(payment.amount)
         with db.begin() as session:
-            if session.get(Bill, bill_id) is None:
+            if session.get(Bill, bill_id, with_for_update=True) is None:
                 raise HTTPException(404, "bill_not_found")
             created = session.scalar(
                 insert(Payment)
@@ -370,6 +391,22 @@ def create_app(
             )
             if existing.amount != amount or existing.payment_date != payment.payment_date:
                 raise HTTPException(409, "idempotency_key_conflict")
+            return payment_json(existing)
+
+    @router.patch("/bills/{bill_id}/payments/{payment_id}")
+    def update_payment(bill_id: BillID, payment_id: BillID, payment: PaymentInput) -> dict:
+        with db.begin() as session:
+            if session.get(Bill, bill_id, with_for_update=True) is None:
+                raise HTTPException(404, "bill_not_found")
+            existing = session.scalar(
+                select(Payment).where(Payment.bill_id == bill_id, Payment.id == payment_id)
+            )
+            if existing is None:
+                raise HTTPException(404, "payment_not_found")
+            if existing.payment_date is None:
+                raise HTTPException(409, "settlement_confirmation")
+            existing.amount = Decimal(payment.amount)
+            existing.payment_date = payment.payment_date
             return payment_json(existing)
 
     @router.get("/sync/issues")

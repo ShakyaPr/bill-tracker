@@ -3,14 +3,14 @@ import { createRoot } from "react-dom/client";
 import {
   Activity, ArrowDownRight, ArrowLeft, ArrowRight, BarChart3, CalendarDays, Check, ChevronDown,
   ChevronLeft, ChevronRight, CircleAlert, Clock3, CreditCard, FileText, LayoutGrid, ReceiptText,
-  RefreshCw, Search, Zap,
+  Pencil, Plus, RefreshCw, Search, Zap,
 } from "lucide-react";
 import "@fontsource-variable/inter";
 import "@fontsource-variable/manrope";
 import {
-  accountKey, allBills, category, dateLabel, formatMoney, latestPerAccount, localMonth, monthLabel,
-  monthlyBills, offsetMonth, readApi, statusLabels, totals,
-  type Bill, type BillDetail, type PaymentStatus, type SyncStatus, type Totals,
+  allBills, category, dateLabel, formatMoney, latestPerAccount, localMonth, monthLabel,
+  monthlyBills, offsetMonth, readApi, savePayment, statusLabels, todayInColombo, totals,
+  type Bill, type BillDetail, type Payment, type PaymentStatus, type SyncStatus, type Totals,
 } from "./data";
 import "./styles.css";
 
@@ -59,10 +59,8 @@ function Dashboard({ bills, month, months, onMonth }: { bills: Bill[]; month: st
   const [filter, setFilter] = useState<Filter>("All");
   const statements = monthlyBills(bills, month);
   const current = latestPerAccount(statements);
-  const previousMonth = offsetMonth(month, -1);
-  const previous = latestPerAccount(monthlyBills(bills, previousMonth));
-  const previousByAccount = new Map(previous.map((bill) => [accountKey(bill), bill]));
-  const accounts = new Map([...previous, ...current].map((bill) => [accountKey(bill), bill]));
+  const isCurrentMonth = month === localMonth;
+  const paymentBills = latestPerAccount(monthlyBills(bills, localMonth));
   const currentIds = new Set(current.map(({ id }) => id));
   const filtered = statements.filter((bill) => filter === "All" || category(bill) === filter);
   const openCount = current.filter((bill) => Number(bill.recorded_remaining) > 0).length;
@@ -93,9 +91,9 @@ function Dashboard({ bills, month, months, onMonth }: { bills: Bill[]; month: st
       </div>
       <div className="card metric">
         <span className="metric-icon paid-icon"><ArrowDownRight size={20} /></span>
-        <span className="muted">Payments recorded</span>
+        <span className="muted">{isCurrentMonth ? "Payments recorded" : "Amount settled"}</span>
         <strong><CurrencyTotal values={totals(current, "recorded_paid")} /></strong>
-        <small>{recordedCount} {recordedCount === 1 ? "bill has" : "bills have"} payments</small>
+        <small>{recordedCount} {recordedCount === 1 ? "bill has" : "bills have"} {isCurrentMonth ? "payments" : "a recorded settlement"}</small>
       </div>
     </section>
 
@@ -116,17 +114,14 @@ function Dashboard({ bills, month, months, onMonth }: { bills: Bill[]; month: st
         </div> : <Blank icon={<ReceiptText size={21} />} title="No bills for this month">Choose another month to see its balances.</Blank>}
       </section>
 
-      <section className="card panel" aria-labelledby="previous-heading">
-        <div className="section-heading"><div><h2 id="previous-heading">Last month’s payments</h2><p>{monthLabel(previousMonth)} · Recorded status</p></div><Clock3 size={19} className="section-icon" /></div>
-        {accounts.size > 0 ? <div className="previous-rows">
-          {[...accounts].map(([key, bill]) => {
-            const prior = previousByAccount.get(key);
-            const content = <><ProviderIcon bill={bill} /><div className="provider-name"><strong>{bill.provider}</strong><small>{bill.account_ref}</small></div><Status status={prior?.payment_status} /></>;
-            return prior ? <a className="previous-row" key={key} href={`#statement/${prior.id}`}>{content}</a>
-              : <div className="previous-row" key={key}>{content}</div>;
-          })}
-          <p className="status-note"><CircleAlert size={14} /> Payment status comes from recorded payments.</p>
-        </div> : <Blank icon={<Clock3 size={21} />} title="No payment history" />}
+      <section className="card panel" aria-labelledby="payment-heading">
+        <div className="section-heading"><div><h2 id="payment-heading">This month’s payments</h2><p>{monthLabel(localMonth)} · Recorded status</p></div><Clock3 size={19} className="section-icon" /></div>
+        {paymentBills.length > 0 ? <div className="previous-rows">
+          {paymentBills.map((bill) => <a className="previous-row" key={bill.id} href={`#statement/${bill.id}`}>
+            <ProviderIcon bill={bill} /><div className="provider-name"><strong>{bill.provider}</strong><small>{bill.account_ref}</small></div><Status status={bill.payment_status} />
+          </a>)}
+          <p className="status-note"><CircleAlert size={14} /> Open a statement to record a payment.</p>
+        </div> : <Blank icon={<Clock3 size={21} />} title="No statements for this month">Payment status will appear once bills for {monthLabel(localMonth)} are imported.</Blank>}
       </section>
     </div>
 
@@ -138,11 +133,11 @@ function Dashboard({ bills, month, months, onMonth }: { bills: Bill[]; month: st
         )}</div>
       </div>
       {filtered.length > 0 ? <div className="table-scroll"><table className="bills-table">
-        <thead><tr><th scope="col">Provider</th><th scope="col">Period end</th><th scope="col">Due date</th><th scope="col">Billed</th><th scope="col">Status</th><th scope="col"><span className="sr-only">Open</span></th></tr></thead>
+        <thead><tr><th scope="col">Provider</th><th scope="col">Period end</th><th scope="col">Due date</th><th scope="col">Billed</th>{isCurrentMonth && <th scope="col">Status</th>}<th scope="col"><span className="sr-only">Open</span></th></tr></thead>
         <tbody>{filtered.map((bill) => <tr key={bill.id}>
           <td><a className="statement-link" href={`#statement/${bill.id}`}><ProviderIcon bill={bill} /><span><strong>{bill.provider}</strong><small>{bill.account_ref}{!currentIds.has(bill.id) ? " · Earlier statement" : ""}</small></span></a></td>
           <td>{dateLabel(bill.period_end)}</td><td>{dateLabel(bill.due_date)}</td>
-          <td className="table-money">{formatMoney(bill.amount_due, bill.currency)}</td><td><Status status={bill.payment_status} /></td>
+          <td className="table-money">{formatMoney(bill.amount_due, bill.currency)}</td>{isCurrentMonth && <td><Status status={bill.payment_status} /></td>}
           <td><a className="row-arrow" href={`#statement/${bill.id}`} aria-label={`View ${bill.provider} statement for ${dateLabel(bill.period_end)}`}><ArrowRight size={17} /></a></td>
         </tr>)}</tbody>
       </table></div> : <Blank icon={<FileText size={22} />} title={statements.length ? "No statements match this filter" : "No statements for this month"} />}
@@ -150,7 +145,74 @@ function Dashboard({ bills, month, months, onMonth }: { bills: Bill[]; month: st
   </>;
 }
 
-function Statement({ id }: { id: number }) {
+function PaymentPanel({ bill, onUpdated }: { bill: BillDetail; onUpdated: (value: BillDetail) => void }) {
+  const [entry, setEntry] = useState<"new" | Payment | null>(null);
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const attempt = useRef<{ input: string; key: string } | null>(null);
+
+  function open(payment: "new" | Payment) {
+    setError("");
+    setNotice("");
+    attempt.current = null;
+    setEntry(payment);
+    setAmount(payment === "new" ? Number(bill.recorded_remaining) > 0 ? bill.recorded_remaining : "" : payment.amount);
+    setDate(payment === "new" ? todayInColombo() : payment.payment_date ?? todayInColombo());
+  }
+
+  async function submit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || entry === null) return;
+    const normalized = amount.trim();
+    if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(normalized) || Number(normalized) <= 0 || !date) {
+      setError("Enter a positive amount with up to two decimal places and a payment date.");
+      return;
+    }
+    const input = { amount: normalized, payment_date: date };
+    const signature = JSON.stringify(input);
+    if (attempt.current?.input !== signature) {
+      attempt.current = { input: signature, key: crypto.randomUUID() };
+    }
+    setSaving(true);
+    setError("");
+    try {
+      await savePayment(bill.id, input, attempt.current.key, entry === "new" ? undefined : entry.id);
+      const updated = await readApi<BillDetail>(`bills/${bill.id}`, new AbortController().signal);
+      onUpdated(updated);
+      setEntry(null);
+      setNotice(entry === "new" ? "Payment recorded." : "Payment updated.");
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not save the payment.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <section className="card panel payments-panel" aria-labelledby="recorded-payments-heading">
+    <div className="section-heading statement-heading"><div><h2 id="recorded-payments-heading">Recorded payments</h2>
+      {!bill.payments.length && <p>No payments have been recorded for this statement.</p>}
+    </div><button className="primary-button" type="button" onClick={() => open("new")} disabled={saving} aria-expanded={entry === "new"}><Plus size={16} /> Record payment</button></div>
+    {bill.payments.map((payment) => <div className="payment-row" key={payment.id}>
+      <span>{payment.payment_date ? dateLabel(payment.payment_date) : "Historical settlement confirmed"}</span>
+      <strong>{formatMoney(payment.amount, bill.currency)}</strong>
+      {payment.payment_date && <button className="text-button edit-payment" type="button" onClick={() => open(payment)} disabled={saving} aria-label={`Edit payment from ${dateLabel(payment.payment_date)}`}><Pencil size={14} /> Edit</button>}
+    </div>)}
+    {entry !== null && <form className="payment-form" onSubmit={submit}>
+      <h3>{entry === "new" ? "Record a payment" : "Edit payment"}</h3>
+      <label>Amount ({bill.currency})<input autoFocus type="text" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} disabled={saving} required /></label>
+      <label>Payment date<input type="date" value={date} max={todayInColombo()} onChange={(event) => setDate(event.target.value)} disabled={saving} required /></label>
+      {error && <p className="payment-message error" role="alert">{error}</p>}
+      <div className="payment-actions"><button className="text-button" type="button" onClick={() => setEntry(null)} disabled={saving}>Cancel</button>
+        <button className="primary-button" type="submit" disabled={saving}>{saving ? "Saving…" : "Save payment"}</button></div>
+    </form>}
+    {notice && <p className="payment-message" role="status"><Check size={15} /> {notice}</p>}
+  </section>;
+}
+
+function Statement({ id, onPaymentSaved }: { id: number; onPaymentSaved: (bill: Bill) => void }) {
   const [bill, setBill] = useState<BillDetail | null>(null);
   const [error, setError] = useState("");
   const [attempt, setAttempt] = useState(0);
@@ -179,9 +241,7 @@ function Statement({ id }: { id: number }) {
         <div><span>Billing period</span><strong>{bill.period_start ? `${dateLabel(bill.period_start)} – ` : "Ending "}{dateLabel(bill.period_end)}</strong></div>
         <div><span>Due date</span><strong>{bill.due_date ? dateLabel(bill.due_date) : "Unavailable on statement"}</strong></div>
       </section>
-      {bill.payments.length > 0 && <section className="card panel payments-panel"><div className="section-heading"><h2>Recorded payments</h2></div>
-        {bill.payments.map((payment) => <div className="payment-row" key={payment.id}><span>{dateLabel(payment.payment_date)}</span><strong>{formatMoney(payment.amount, bill.currency)}</strong></div>)}
-      </section>}
+      <PaymentPanel bill={bill} onUpdated={(updated) => { setBill(updated); onPaymentSaved(updated); }} />
       {category(bill) === "Cards" && <section className="card panel statements-panel" aria-labelledby="transaction-heading">
         <div className="section-heading statement-heading"><div><h2 id="transaction-heading">Transactions</h2><p>{matches.length} {matches.length === 1 ? "entry" : "entries"}{query.trim() ? ` of ${bill.transactions?.length ?? 0}` : ""}</p></div>
           <label className="search"><Search size={17} /><input type="search" aria-label="Search transactions" placeholder="Search transactions" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
@@ -227,7 +287,7 @@ function App() {
   const first = available[0] && available[0] < localMonth ? available[0] : localMonth;
   const months = [];
   for (let value = newest > localMonth ? newest : localMonth; value >= first; value = offsetMonth(value, -1)) months.push(value);
-  const selected = months.includes(month) ? month : available.includes(localMonth) ? localMonth : newest;
+  const selected = months.includes(month) ? month : localMonth;
   const onMonth = (value: string) => {
     setMonth(value);
     const url = new URL(location.href);
@@ -260,7 +320,8 @@ function App() {
         {route.view === "monthly" && (error ? <div className="card panel"><Blank icon={<CircleAlert size={24} />} title={error}><button className="text-button" onClick={onRefresh}>Try again</button></Blank></div>
           : loading ? <div className="card panel loading" role="status">Loading your bills…</div>
           : <Dashboard bills={bills} month={selected} months={months} onMonth={onMonth} />)}
-        {route.view === "statement" && <Statement key={`${route.id}-${refresh}`} id={route.id} />}
+        {route.view === "statement" && <Statement key={`${route.id}-${refresh}`} id={route.id}
+          onPaymentSaved={(updated) => setBills((previous) => previous.map((bill) => bill.id === updated.id ? updated : bill))} />}
         {route.view === "statistics" && <><div className="page-heading"><div><h1>Expense statistics</h1></div></div><div className="card panel statistics-panel"><Blank icon={<Activity size={26} />} title="Coming in a later release" /></div></>}
       </main>
     </div>

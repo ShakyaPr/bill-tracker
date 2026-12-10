@@ -6,6 +6,7 @@ import subprocess
 import sys
 import webbrowser
 from dataclasses import asdict
+from datetime import date
 from pathlib import Path
 
 import httpx
@@ -19,6 +20,7 @@ from bill_inbox.config import Settings, parse_sender
 from bill_inbox.db import SyncInProgress, SyncRun, database, sessions
 from bill_inbox.gmail import Google, GoogleError
 from bill_inbox.parsers import NeedsReview, extract_text, parse_statement
+from bill_inbox.settlements import settle_through
 from bill_inbox.sync import Sync, pdf_bytes, pdf_parts
 
 LAUNCH_LABEL = "local.bill-inbox.sync"
@@ -132,6 +134,10 @@ def main() -> int:
     commands.add_parser(
         "backfill-transactions", help="Import transactions from stored Sampath statements"
     )
+    settlement = commands.add_parser(
+        "settle-through", help="Confirm historical balances as settled"
+    )
+    settlement.add_argument("cutoff", type=date.fromisoformat)
     retry = commands.add_parser("retry", help="Retry one unresolved attachment")
     retry.add_argument("attachment_id", type=int)
     commands.add_parser("install-schedule", help="Install the 07:00 macOS launchd job")
@@ -182,6 +188,9 @@ def main() -> int:
 
         engine = database(settings)
         try:
+            if args.command == "settle-through":
+                print(json.dumps({"statements_confirmed": settle_through(engine, args.cutoff)}))
+                return 0
             if args.command == "install-schedule":
                 schedule(engine)
                 return 0

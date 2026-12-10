@@ -1,0 +1,65 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/v1/bills?view=current&provider=string&payment_status=paid&limit=50&offset=0"
+  method: GET
+  headers:
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+    - key: Accept
+      value: application/json
+  queryParams:
+    view: current
+    provider: string
+    payment_status: paid
+    limit: "50"
+    offset: "0"
+  body:
+    type: text
+    content: ""
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "items": [
+          {
+            "id": 2330,
+            "provider": "string",
+            "source_id": "string",
+            "account_ref": "string",
+            "statement_date": "1979-03-29",
+            "period_start": "1947-07-17",
+            "period_end": "2004-10-01",
+            "currency": "string",
+            "amount_due": "4063306",
+            "minimum_payment": "6469050337.0",
+            "due_date": "2014-09-22",
+            "recorded_paid": "-424773",
+            "recorded_remaining": "-545947.42",
+            "payment_status": "unconfirmed"
+          },
+          {
+            "id": 3849,
+            "provider": "string",
+            "source_id": "string",
+            "account_ref": "string",
+            "statement_date": "1965-10-30",
+            "period_start": "1979-03-12",
+            "period_end": "2014-08-21",
+            "currency": "string",
+            "amount_due": "49468899766",
+            "minimum_payment": "3722.4",
+            "due_date": "1967-10-14",
+            "recorded_paid": "60.0",
+            "recorded_remaining": "21671.2",
+            "payment_status": "partially_paid"
+          }
+        ],
+        "next_offset": 2051
+      }
+order: 1000

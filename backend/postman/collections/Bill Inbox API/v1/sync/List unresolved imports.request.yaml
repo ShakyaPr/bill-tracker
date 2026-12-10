@@ -1,0 +1,20 @@
+$kind: http-request
+description: ""
+url: "{{baseUrl}}/v1/sync/issues?limit=50&offset=0"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  limit: "50"
+  offset: "0"
+settings: {}
+examples: ./.resources/List unresolved imports.resources/examples
+order: 2000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Issues are returned as a page", () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().items).to.be.an("array");
+      });

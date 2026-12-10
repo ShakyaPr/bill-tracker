@@ -1,0 +1,67 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/v1/sync/status"
+  method: GET
+  headers:
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+    - key: Accept
+      value: application/json
+  body:
+    type: text
+    content: ""
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "connection": "reconnect_required",
+        "last_attempt": {
+          "id": 8504,
+          "status": "string",
+          "started_at": "1963-01-19T03:59:46.043Z",
+          "finished_at": "1972-03-05T12:17:51.834Z",
+          "listed_messages": 3649,
+          "skipped_messages": 4329,
+          "created_bills": 226,
+          "linked_copies": 8800,
+          "review_items": 7674,
+          "retryable_errors": 551,
+          "missing_labels": [
+            "string",
+            "string"
+          ],
+          "error_codes": [
+            "string",
+            "string"
+          ]
+        },
+        "last_successful_scan": {
+          "id": 2788,
+          "status": "string",
+          "started_at": "1978-11-01T09:14:48.996Z",
+          "finished_at": "1968-06-02T08:59:52.227Z",
+          "listed_messages": 9762,
+          "skipped_messages": 6547,
+          "created_bills": 9784,
+          "linked_copies": 3701,
+          "review_items": 2505,
+          "retryable_errors": 9170,
+          "missing_labels": [
+            "string",
+            "string"
+          ],
+          "error_codes": [
+            "string",
+            "string"
+          ]
+        },
+        "needs_review": 1706,
+        "retryable": 427
+      }
+order: 1000

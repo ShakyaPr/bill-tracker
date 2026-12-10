@@ -1,0 +1,30 @@
+purpose:
+  stands_in_for: Google OAuth token exchange and the Gmail API
+  unblocks: Testing encrypted token storage, pagination, attachment ingestion, and replay against PostgreSQL
+assumptions:
+  - id: message-pagination-and-content-retrieval
+    status: supported
+    claim: Gmail message listing supports a timestamp, one configured label per query, and a continuation token.
+    reason: The caller lists IDs, then fetches message payloads and referenced attachments separately.
+    verification: The local Postman simulation served a two-page list and two messages with the same PDF. The real worker stored one bill and skipped both messages on the next run. This verifies the caller against the fixture. Live mailbox access remains a separate check.
+    source: https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list
+    updated_at: "2026-12-07"
+  - id: incremental-history-checkpoint
+    status: supported
+    claim: History lists message and label changes after a saved ID and can return another page or reject an expired ID.
+    reason: The worker saves progress only after a successful scan and uses the lowest checkpoint across all configured labels.
+    verification: On 2026-12-10, the Postman simulation served a label-added event on a second history page. The worker processed the changed message without listing the original mailbox range. Integration tests also covered temporary API and attachment failures, and a 404 followed by a full scan.
+    source: https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.history/list
+    updated_at: "2026-12-10"
+  - id: mailbox-oauth-settings
+    status: unknown
+    claim: The operator's real Gmail client and mailbox can grant the required read-only access.
+    reason: Requires Google account consent and Gmail API enablement in the client project.
+    verification: Token exchange, mailbox matching, refresh, and revocation were exercised with synthetic credentials. Google console and real authorization still require verification.
+    source: https://developers.google.com/identity/protocols/oauth2/web-server
+    updated_at: "2026-12-07"
+fingerprints:
+  - id: local-postman-postgres-integration
+    date: "2026-12-07"
+    commit: null
+    cli: "1.74.0"

@@ -1,0 +1,13 @@
+$kind: http-request
+url: "{{baseUrl}}/v1/bills"
+method: GET
+auth:
+  type: noauth
+order: 1100
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Private bills require a bearer token", () => {
+        pm.response.to.have.status(401);
+      });

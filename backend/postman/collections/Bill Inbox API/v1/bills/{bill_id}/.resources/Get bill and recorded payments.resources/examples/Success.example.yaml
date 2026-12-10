@@ -1,0 +1,59 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/v1/bills/:bill_id"
+  method: GET
+  headers:
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+    - key: Accept
+      value: application/json
+  pathVariables:
+    - key: bill_id
+      value: "4712"
+      disabled: false
+      description: "(Required) "
+  body:
+    type: text
+    content: ""
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "account_ref": "string",
+        "amount_due": "-5420778",
+        "currency": "string",
+        "due_date": "2000-07-24",
+        "id": 7005,
+        "minimum_payment": "6",
+        "payment_status": "partially_paid",
+        "payments": [
+          {
+            "id": 2457,
+            "amount": "-2370917.2",
+            "payment_date": "1995-08-28"
+          },
+          {
+            "id": 1374,
+            "amount": "24508730",
+            "payment_date": "2015-12-11"
+          }
+        ],
+        "period_end": "2015-05-01",
+        "period_start": "1964-07-09",
+        "provider": "string",
+        "recorded_paid": "4628554108",
+        "recorded_remaining": "-7334216",
+        "source": {
+          "message_id": "string",
+          "attachment_id": 3906
+        },
+        "source_id": "string",
+        "statement_date": "1994-10-03"
+      }
+order: 1000

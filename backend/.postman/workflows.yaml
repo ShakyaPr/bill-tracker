@@ -1,0 +1,4 @@
+workflows:
+  syncSpecToCollection:
+    - spec: ../postman/specs/bill-inbox.openapi.json
+      collection: ../postman/collections/Bill Inbox API

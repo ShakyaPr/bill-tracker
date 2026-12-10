@@ -1,0 +1,44 @@
+$kind: http-example
+request:
+  url: "{{baseUrl}}/v1/sync/issues?limit=50&offset=0"
+  method: GET
+  headers:
+    - key: Authorization
+      value: Bearer <token>
+      description: "Added as a part of security scheme: bearer"
+    - key: Accept
+      value: application/json
+  queryParams:
+    limit: "50"
+    offset: "0"
+  body:
+    type: text
+    content: ""
+response:
+  statusCode: 200
+  statusText: OK
+  headers:
+    Content-Type: application/json
+  body:
+    type: json
+    content: |-
+      {
+        "items": [
+          {
+            "message_id": "string",
+            "attachment_id": 4173,
+            "source_id": "string",
+            "reason": "string",
+            "status": "string"
+          },
+          {
+            "message_id": "string",
+            "attachment_id": 6804,
+            "source_id": "string",
+            "reason": "string",
+            "status": "string"
+          }
+        ],
+        "next_offset": 3924
+      }
+order: 1000

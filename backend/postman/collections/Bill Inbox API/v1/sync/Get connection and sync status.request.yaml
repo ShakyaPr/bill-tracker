@@ -1,0 +1,19 @@
+$kind: http-request
+description: ""
+url: "{{baseUrl}}/v1/sync/status"
+method: GET
+headers:
+  Accept: application/json
+settings: {}
+examples: ./.resources/Get connection and sync status.resources/examples
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Sync status includes connection and counters", () => {
+        pm.response.to.have.status(200);
+        const status = pm.response.json();
+        pm.expect(status.connection).to.be.oneOf(["disconnected", "connected", "reconnect_required"]);
+        pm.expect(status.needs_review).to.be.a("number");
+      });

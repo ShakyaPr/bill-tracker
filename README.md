@@ -1,0 +1,37 @@
+# Bill Tracker
+
+A local dashboard for checking monthly bills, seeing recorded payment status, and opening bank statements with their transactions.
+
+- `backend/` contains the FastAPI service, Gmail sync, and PostgreSQL migrations.
+- `frontend/` contains the React and TypeScript dashboard.
+- Expense Statistics has a placeholder tab for a later release.
+
+## Run locally
+
+Use Python 3.12+, Node 20.19+ or 22.12+, and Docker Compose with a reachable PostgreSQL database. Follow [the backend setup](backend/README.md) for a fresh database. If you reuse an existing Bill Inbox database, use its existing connection and encryption settings in `backend/.env`. Run only one scheduled sync against a given mailbox and database.
+
+Start the API on port 8001 in one terminal.
+
+```sh
+cd backend
+python3.12 -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/alembic upgrade head
+.venv/bin/bill-inbox serve --port 8001
+```
+
+Start the dashboard in another terminal.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173). The local frontend server proxies read-only dashboard requests to the API using the token from `backend/.env`. Set `BILL_INBOX_DASHBOARD_API_URL` there if you need a different API address. Both servers bind to the local machine. Keep the existing port 8000 setup for the Gmail OAuth callback when you need to reconnect.
+
+Run `npm run build` in `frontend/` to type-check and build the dashboard. `npm run preview` serves the build locally on port 4173.
+
+## How the dashboard counts bills
+
+A statement belongs to the month in which its billing period ends. The totals use the latest statement per account and currency in that month, and currencies are shown separately. The statements table includes earlier statements for the same account. Last month's status is relative to the selected month. Unconfirmed means no payment was recorded in the tracker. Credits and refunds in a bank statement appear in the transaction list.

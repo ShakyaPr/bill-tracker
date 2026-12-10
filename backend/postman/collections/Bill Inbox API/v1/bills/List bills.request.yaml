@@ -1,0 +1,19 @@
+$kind: http-request
+description: Current view, with optional provider and payment-status filters.
+url: "{{baseUrl}}/v1/bills?view=current&limit=50&offset=0"
+method: GET
+headers:
+  Accept: application/json
+queryParams:
+  view: current
+  limit: "50"
+  offset: "0"
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Current bills are returned as a page", () => {
+        pm.response.to.have.status(200);
+        pm.expect(pm.response.json().items).to.be.an("array");
+      });

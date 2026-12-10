@@ -1,0 +1,29 @@
+$kind: http-request
+description: ""
+url: "{{baseUrl}}/v1/bills/:bill_id"
+method: GET
+headers:
+  Accept: application/json
+pathVariables:
+  - key: bill_id
+    value: "{{billId}}"
+    disabled: false
+    description: "(Required) "
+settings: {}
+examples: ./.resources/Get bill and recorded payments.resources/examples
+order: 1000
+scripts:
+  - type: afterResponse
+    language: text/javascript
+    code: |-
+      pm.test("Bill details include ordered statement transactions", () => {
+        pm.response.to.have.status(200);
+        const bill = pm.response.json();
+        pm.expect(bill.transactions).to.be.an("array");
+        pm.expect(bill).to.have.property("transactions_status");
+        pm.expect(bill).to.have.property("transactions_issue");
+        bill.transactions.forEach((item, index) => {
+          pm.expect(item.position).to.eql(index + 1);
+          pm.expect(item.amount).to.match(/^-?\d+\.\d{2}$/);
+        });
+      });

@@ -1,0 +1,10 @@
+version: 1
+id: 9300e7ef-d178-4357-8ce2-0d1a5be8b3da
+name: Gmail OAuth fixture
+slug: gmail-oauth-fixture
+protocol: http
+port: 4500
+scenarios:
+  - name: default
+    path: ./default.js
+    default: true

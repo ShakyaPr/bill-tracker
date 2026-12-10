@@ -1,0 +1,15 @@
+$kind: collection
+description: ""
+variables:
+  baseUrl: http://localhost:8000
+  bearerToken: ""
+  billId: "1"
+  paymentAmount: "100.00"
+  paymentDate: "2026-12-07"
+  idempotencyKey: "replace-per-payment"
+auth:
+  - id: 65874661-b2ed-4d53-8dcc-d1f6756fbc5d
+    type: bearer
+    name: bearer auth
+    credentials:
+      token: "{{bearerToken}}"

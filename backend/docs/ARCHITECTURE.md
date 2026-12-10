@@ -1,0 +1,7 @@
+# Architecture
+
+FastAPI handles the Gmail consent callback and reads or writes API data in PostgreSQL. The sync worker uses the same Python package and database and runs as a separate command. The API credential is local. Gmail refresh tokens are encrypted with a key held outside the database, and the callback verifies the mailbox before storing the credential.
+
+The worker lists Gmail message IDs for each source during a backfill. It records a history ID from before the backfill began, then reads each source’s paginated Gmail history from the last successful checkpoint on later runs. The checkpoint advances only after all configured sources succeed. An expired checkpoint or a change to the labels, senders, or start date triggers a backfill. Pending messages with temporary errors are retried independently of Gmail history. PostgreSQL remembers message and MIME part IDs. Each accepted statement is saved in the same transaction as its completed attachment. A session-level advisory lock serializes syncs, while individual attachments commit independently. The database groups statements by source, account, period end, and currency. It links matching copies without changing existing bills or their payments.
+
+The parser layer accepts only validated field sets. PDF bytes and text are processed in memory, with structured issue codes available to the dashboard. The bill balance is computed from the statement's due amount and recorded payments. The current view selects the latest bill for each configured account before applying filters.

@@ -1,0 +1,20 @@
+# Set these labels, sender addresses and account suffixes to match your documents.
+# Each source points at a single account, and its ID should stay stable.
+[[sources]]
+id = "credit-card"
+provider = "Sampath Bank"
+label = "Bills/My Bank"
+sender = "statements@example.invalid"
+parser = "sampath"
+account_last4 = "1234"
+currency = "LKR"
+password_env = "SAMPATH_BILL_PASSWORD"
+
+[[sources]]
+id = "electricity"
+provider = "Ceylon Electricity Board"
+label = "Bills/Electricity"
+sender = "electricity@example.invalid"
+parser = "ceb"
+account_last4 = "5678"
+currency = "LKR"

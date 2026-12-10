@@ -1,0 +1,9 @@
+$kind: http-request
+description: ""
+url: "{{baseUrl}}/v1/gmail/connect"
+method: POST
+headers:
+  Accept: application/json
+settings: {}
+examples: ./.resources/Start Gmail authorization.resources/examples
+order: 1000

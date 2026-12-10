@@ -25,6 +25,7 @@ from bill_inbox.parsers import (
     InformationalDocument,
     NeedsReview,
     extract_text,
+    parse_commercial_transactions,
     parse_sampath_transactions,
     parse_statement,
 )
@@ -422,7 +423,7 @@ class Sync:
         sources = {
             source.id: source
             for source in self.settings.sources().values()
-            if source.parser == "sampath"
+            if source.parser in {"sampath", "commercial"}
         }
         results = {"statements_checked": 0, "statements_completed": 0, "needs_review": 0}
         with sync_lock(self.engine):
@@ -459,10 +460,10 @@ class Sync:
                     )
                     if hashlib.sha256(data).hexdigest() != attachment.sha256:
                         raise NeedsReview("transaction_pdf_changed")
-                    pdf_text = extract_text(data, self.settings.pdf_password(source), layout=True)
+                    pdf_text = extract_text(data, self.settings.pdf_passwords(source), layout=True)
                     with self.db.begin() as session:
                         bill = session.get(Bill, attachment.bill_id)
-                        self.save_transactions(session, bill, pdf_text)
+                        self.save_transactions(session, bill, pdf_text, source)
                 except (NeedsReview, GoogleError) as error:
                     if isinstance(error, GoogleError) and error.code == "reconnect_required":
                         raise
@@ -479,11 +480,18 @@ class Sync:
         return results
 
     @staticmethod
-    def save_transactions(session, bill: Bill, pdf_text: str) -> None:
+    def save_transactions(session, bill: Bill, pdf_text: str, source: Source) -> None:
         if bill.transactions_status == "complete":
             return
         try:
-            transactions = parse_sampath_transactions(pdf_text, bill.currency)
+            if source.parser == "commercial":
+                if bill.statement_date is None:
+                    raise NeedsReview("missing_statement_date")
+                transactions = parse_commercial_transactions(
+                    pdf_text, bill.currency, bill.statement_date, bill.amount_due
+                )
+            else:
+                transactions = parse_sampath_transactions(pdf_text, bill.currency)
         except NeedsReview as error:
             bill.transactions_status, bill.transactions_issue = "needs_review", error.code
             return
@@ -517,13 +525,13 @@ class Sync:
                     .limit(1)
                 )
                 if duplicate is not None:
-                    if source.parser == "sampath":
+                    if source.parser in {"sampath", "commercial"}:
                         bill = session.get(Bill, duplicate)
                         if bill.transactions_status != "complete":
                             pdf_text = extract_text(
-                                data, self.settings.pdf_password(source), layout=True
+                                data, self.settings.pdf_passwords(source), layout=True
                             )
-                            self.save_transactions(session, bill, pdf_text)
+                            self.save_transactions(session, bill, pdf_text, source)
                     current.sha256, current.bill_id, current.status, current.reason = (
                         digest,
                         duplicate,
@@ -534,8 +542,8 @@ class Sync:
                     return
                 pdf_text = extract_text(
                     data,
-                    self.settings.pdf_password(source),
-                    layout=source.parser in {"ceb", "sampath"},
+                    self.settings.pdf_passwords(source),
+                    layout=source.parser in {"ceb", "sampath", "commercial"},
                 )
                 statement = parse_statement(pdf_text, source)
                 bill = session.scalar(
@@ -561,8 +569,8 @@ class Sync:
                     session.add(bill)
                     session.flush()
                     counts.created_bills += 1
-                if source.parser == "sampath":
-                    self.save_transactions(session, bill, pdf_text)
+                if source.parser in {"sampath", "commercial"}:
+                    self.save_transactions(session, bill, pdf_text, source)
                 current.sha256, current.bill_id, current.status, current.reason = (
                     digest,
                     bill.id,

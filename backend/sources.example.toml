@@ -18,3 +18,14 @@ sender = "electricity@example.invalid"
 parser = "ceb"
 account_last4 = "5678"
 currency = "LKR"
+
+# Optional Commercial Bank credit card source. Uncomment and set account_last4.
+# [[sources]]
+# id = "commercial-bank"
+# provider = "Commercial Bank"
+# label = "Combank/Combank credit card"
+# sender = "e-statement@combank.net"
+# parser = "commercial"
+# account_last4 = "1234"
+# currency = "LKR"
+# password_env = "COMBANK_BILL_PASSWORD"

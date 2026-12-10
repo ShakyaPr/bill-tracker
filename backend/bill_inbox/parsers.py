@@ -1,5 +1,6 @@
 import logging
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -55,7 +56,7 @@ ELECTRICITY = {
 LABELS = {"credit_card": CREDIT_CARD, "electricity": ELECTRICITY}
 
 
-def extract_text(pdf: bytes, password: str | None, *, layout: bool = False) -> str:
+def extract_text(pdf: bytes, passwords: Sequence[str] | str | None, *, layout: bool = False) -> str:
     if not pdf.startswith(b"%PDF-"):
         raise NeedsReview("invalid_pdf")
     # The library's diagnostics can include PDF-supplied text.
@@ -63,9 +64,10 @@ def extract_text(pdf: bytes, password: str | None, *, layout: bool = False) -> s
     try:
         reader = PdfReader(BytesIO(pdf))
         if reader.is_encrypted:
-            if not password:
+            candidates = (passwords,) if isinstance(passwords, str) else passwords
+            if not candidates:
                 raise NeedsReview("password_required")
-            if not reader.decrypt(password):
+            if not any(reader.decrypt(candidate) for candidate in candidates):
                 raise NeedsReview("password_incorrect")
         if len(reader.pages) > 100:
             raise NeedsReview("pdf_page_limit")
@@ -121,6 +123,8 @@ def parse_statement(text: str, source: Source) -> Statement:
         return parse_ceb(text, source)
     if source.parser == "sampath":
         return parse_sampath(text, source)
+    if source.parser == "commercial":
+        return parse_commercial(text, source)
     labels = LABELS[source.parser] | source.fields
     values = {key: field(text, labels[key], key) for key in LABELS[source.parser]}
     account = re.sub(r"[ \t-]", "", values["account"])
@@ -345,3 +349,126 @@ def parse_sampath_transactions(text: str, currency: str) -> list[StatementTransa
 def parse_transaction_amount(raw: str, currency: str) -> Decimal:
     amount = re.sub(r"\s*(CR|DR)$", r" \1", raw)
     return parse_money(amount.removesuffix(" DR").removeprefix("+"), currency)
+
+
+COMMERCIAL_CARD = re.compile(
+    rf"^\s*(?:\d{{4}}[ \t]+){{2}}(?:[*Xx]{{4}})[ \t]+(\d{{4}})[ \t]{{2,}}({TRANSACTION_DATE})\s*$"
+)
+COMMERCIAL_TRANSACTION_START = re.compile(r"^\s*(\d{2}/\d{2})[ \t]+(\d{2}/\d{2})[ \t]+")
+MONEY_AT_END = re.compile(rf"(?:^|[ \t]{{2,}})({TRANSACTION_MONEY})[ \t]*$")
+COMMERCIAL_OPENING = re.compile(
+    rf"^\s*OPENING BALANCE[ \t]{{2,}}({TRANSACTION_MONEY})", re.IGNORECASE
+)
+
+
+def commercial_header(text: str, currency: str) -> tuple[str, date, date, Decimal, Decimal, int]:
+    """Read the values in the right summary column above the card number."""
+    lines = text.splitlines()
+    found = {}
+    for index, line in enumerate(lines):
+        card = COMMERCIAL_CARD.fullmatch(line)
+        if card is None:
+            continue
+        # The template prints its headings as graphics. The four values share an aligned right column.
+        right_edge = card.start(2)
+        column = max(0, right_edge - 18)
+        date_pattern = re.compile(rf"(?:^|[ \t]{{2,}})({TRANSACTION_DATE})[ \t]*$")
+        values = []
+        for row in lines[max(0, index - 22) : index]:
+            if value := date_pattern.search(row):
+                if value.start(1) >= column:
+                    values.append(("date", value[1]))
+            elif (value := MONEY_AT_END.search(row)) and value.start(1) >= column:
+                values.append(("money", value[1]))
+        if [kind for kind, _ in values] != ["date", "money", "money"]:
+            continue
+        billing, total, minimum = (value for _, value in values)
+        issued, due = (commercial_date(value) for value in (billing, card[2]))
+        key = (
+            card[1],
+            issued,
+            due,
+            parse_transaction_amount(total, currency),
+            parse_transaction_amount(minimum, currency),
+        )
+        found[key] = column
+    if len(found) != 1:
+        raise NeedsReview("missing_or_ambiguous_commercial_summary")
+    key, boundary = found.popitem()
+    return (*key, boundary)
+
+
+def commercial_date(value: str) -> date:
+    try:
+        return datetime.strptime(value, "%d/%m/%y" if len(value) == 8 else "%d/%m/%Y").date()
+    except ValueError:
+        raise NeedsReview("invalid_billing_dates") from None
+
+
+def parse_commercial(text: str, source: Source) -> Statement:
+    account, issued, due, amount, minimum, _ = commercial_header(text, source.currency)
+    if account != source.account_last4:
+        raise NeedsReview("unexpected_account")
+    if due < issued:
+        raise NeedsReview("invalid_billing_dates")
+    if minimum < 0 or minimum > max(amount, Decimal(0)):
+        raise NeedsReview("invalid_minimum_payment")
+    return Statement(
+        account_ref="****" + account,
+        statement_date=issued,
+        period_start=None,
+        period_end=issued,
+        due_date=due,
+        currency=source.currency,
+        amount_due=amount,
+        minimum_payment=minimum,
+    )
+
+
+def commercial_transaction_date(day_month: str, issued: date) -> date:
+    day, month = map(int, day_month.split("/"))
+    year = issued.year - ((month, day) > (issued.month, issued.day))
+    try:
+        return date(year, month, day)
+    except ValueError:
+        raise NeedsReview("invalid_transaction_date") from None
+
+
+def parse_commercial_transactions(
+    text: str,
+    currency: str,
+    issued: date,
+    outstanding: Decimal,
+) -> list[StatementTransaction]:
+    *_, boundary = commercial_header(text, currency)
+    openings = set()
+    transactions = []
+    for line in text.splitlines():
+        if opening := COMMERCIAL_OPENING.match(line):
+            openings.add(parse_transaction_amount(opening[1], currency))
+            # Widen the cutoff when the ledger prints closer to the right summary column.
+            boundary = max(boundary, opening.end(1) + 5)
+        # Exclude the running statement summary on the right side of the printed ledger.
+        ledger = line[:boundary]
+        if dates := COMMERCIAL_TRANSACTION_START.match(ledger):
+            amount = MONEY_AT_END.search(ledger, dates.end())
+            if amount is None:
+                raise NeedsReview("unreadable_transaction_row")
+            description = " ".join(ledger[dates.end() : amount.start()].replace("\x00", "").split())
+            if not description:
+                raise NeedsReview("transaction_description_missing")
+            transactions.append(
+                StatementTransaction(
+                    posted_date=commercial_transaction_date(dates[1], issued),
+                    transaction_date=commercial_transaction_date(dates[2], issued),
+                    description=description,
+                    amount=parse_transaction_amount(amount[1], currency),
+                    original_amount=None,
+                    original_currency=None,
+                )
+            )
+    if len(openings) != 1:
+        raise NeedsReview("unreadable_opening_balance")
+    if openings.pop() + sum((item.amount for item in transactions), Decimal(0)) != outstanding:
+        raise NeedsReview("transaction_totals_mismatch")
+    return transactions

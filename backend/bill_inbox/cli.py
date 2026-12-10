@@ -132,7 +132,7 @@ def main() -> int:
     check_pdf.add_argument("pdf", type=Path)
     commands.add_parser("sync", help="Backfill and poll the configured Gmail labels")
     commands.add_parser(
-        "backfill-transactions", help="Import transactions from stored Sampath statements"
+        "backfill-transactions", help="Import transactions from stored bank statements"
     )
     settlement = commands.add_parser(
         "settle-through", help="Confirm historical balances as settled"
@@ -159,8 +159,8 @@ def main() -> int:
                 raise NeedsReview("pdf_size_limit")
             extracted = extract_text(
                 args.pdf.read_bytes(),
-                settings.pdf_password(source),
-                layout=source.parser in {"ceb", "sampath"},
+                settings.pdf_passwords(source),
+                layout=source.parser in {"ceb", "sampath", "commercial"},
             )
             print(json.dumps(asdict(parse_statement(extracted, source)), default=str))
             return 0

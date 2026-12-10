@@ -718,3 +718,49 @@ def test_manual_payment_edits_and_historical_settlements(system):
         "1600.00",
         "10745.67",
     )
+
+
+def test_commercial_bank_password_fallback_and_statement():
+    from bill_inbox.parsers import parse_commercial_transactions
+
+    source = Source(
+        id="commercial-bank",
+        provider="Commercial Bank",
+        label="Combank/Combank credit card",
+        sender="bank@example.invalid",
+        parser="commercial",
+        account_last4="1234",
+    )
+
+    def right_column(left, right):
+        return f"{left:<82}{right}"
+
+    def row(leading, amount, aside=""):
+        return right_column(f"{leading:<62}{amount:>11}", aside)
+
+    lines = [
+        right_column("Card type", "10/01/26"),
+        right_column("", "75.50"),
+        right_column("", "10.00"),
+        right_column("0000 0000 **** 1234", "02/02/26"),
+        row("OPENING BALANCE", "100.00", "100.00"),
+        row("16/12  15/12  PAYMENT RECEIVED", "50.00 CR"),
+        row("20/12  19/12  Shop", "25.50", "25.50"),
+    ]
+    protected = make_pdf(lines, password="newer-password")
+    with pytest.raises(NeedsReview, match="password_incorrect"):
+        extract_text(protected, ("wrong-password", "also-wrong"), layout=True)
+    document = extract_text(protected, ("older-password", "newer-password"), layout=True)
+    statement = parse_statement(document, source)
+    assert statement.amount_due == Decimal("75.50")
+    assert statement.minimum_payment == Decimal("10.00")
+    assert statement.due_date == date(2026, 2, 2)
+    transactions = parse_commercial_transactions(
+        document,
+        statement.currency,
+        statement.statement_date,
+        statement.amount_due,
+    )
+    assert [item.amount for item in transactions] == [Decimal("-50.00"), Decimal("25.50")]
+    assert transactions[0].transaction_date == date(2025, 12, 15)
+    assert transactions[0].posted_date == date(2025, 12, 16)

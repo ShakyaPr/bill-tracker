@@ -1,3 +1,4 @@
+import csv
 import re
 import tomllib
 from datetime import date, datetime, time
@@ -17,7 +18,7 @@ class Source(BaseModel):
     provider: str = Field(min_length=1, max_length=120)
     label: str = Field(min_length=1)
     sender: str = Field(pattern=r"^[^@\s]+@[^@\s]+$")
-    parser: Literal["credit_card", "electricity", "ceb", "sampath"]
+    parser: Literal["credit_card", "electricity", "ceb", "sampath", "commercial"]
     account_last4: str = Field(pattern=r"^\d{4}$")
     currency: str = Field(default="LKR", pattern=r"^[A-Z]{3}$")
     date_format: str = "%Y-%m-%d"
@@ -62,16 +63,22 @@ class Settings(BaseSettings):
             raise ValueError("Configure one unique Gmail label per source account.")
         return {source.id: source for source in sources}
 
-    def pdf_password(self, source: Source) -> str | None:
+    def pdf_passwords(self, source: Source) -> tuple[str, ...]:
         if not source.password_env:
-            return None
+            return ()
         # Re-read private dotenv values so an operator can fix a PDF password and retry.
         from os import environ
 
         from dotenv import dotenv_values
 
         value = environ.get(source.password_env) or dotenv_values(".env").get(source.password_env)
-        return value or None
+        if not value:
+            return ()
+        return tuple(
+            password.strip()
+            for password in next(csv.reader([value], skipinitialspace=True))
+            if password.strip()
+        )
 
 
 def parse_sender(header: str) -> str:

@@ -1,6 +1,6 @@
 # Bill Tracker API
 
-A local, single-user FastAPI service that imports Sampath Bank credit card statements and Ceylon Electricity Board (CEB) eBills from Gmail. It stores bills and payments you record in PostgreSQL. It uses one command for the January 2026 backfill and subsequent daily syncs.
+A local, single-user FastAPI service that imports Sampath Bank and Commercial Bank credit card statements and Ceylon Electricity Board (CEB) eBills from Gmail. It stores bills and payments you record in PostgreSQL. It uses one command for the January 2026 backfill and subsequent daily syncs.
 
 ## Start locally
 
@@ -18,6 +18,8 @@ docker compose up -d --wait db
 Use an existing `.env` if you have one. The corresponding example lists the required settings. Set `BILL_INBOX_MAILBOX` to your Gmail address and `BILL_INBOX_OAUTH_CLIENT_FILE` to the downloaded client JSON. The local config can use an absolute path to the JSON outside this checkout.
 
 In `sources.toml`, enter the exact Gmail labels, sender addresses, and last four characters of each account. Keep source IDs stable and use one label per account. The Sampath source reads `SAMPATH_BILL_PASSWORD` from the environment or your private `.env`. The example sender values are placeholders. Set Gmail filters to label both the historical messages you want to import and new incoming statements.
+
+Each source's `password_env` variable accepts one password or a comma-separated list. The importer tries them from left to right for each encrypted attachment. For Commercial Bank, use `COMBANK_BILL_PASSWORD='older-password,newer-password'` in the local `.env`. If a password contains a literal comma, wrap that entry in double quotes inside the single-quoted environment value. Use `commercial` as the parser and a unique source ID. For a nested Gmail label, enter the full name including its parent path.
 
 To validate one PDF before granting Gmail access, run `.venv/bin/bill-inbox check-pdf credit-card /path/to/statement.pdf` or use the `electricity` source ID. The command prints normalized fields locally, with a masked account reference.
 

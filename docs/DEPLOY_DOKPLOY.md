@@ -84,12 +84,14 @@ Keep the dump private. To reuse an existing Gmail connection after restoring, us
    ```sh
    backend/.venv/bin/python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'
    ```
-4. Under **Advanced → Mounts**, create these **File Mounts** using the private file contents from your Mac. The Compose file reads them from Dokploy's persistent `../files` folder. [Dokploy file mounts](https://docs.dokploy.com/docs/core/docker-compose#method-1-bind-mounts-files-folder)
+4. Under **Advanced → Mounts**, create one **File Mount** per row. In **File Path**, enter only the filename. In **Content**, paste the full contents of the corresponding private file.
 
-   | File Path | Mount Path | Content |
-   | --- | --- | --- |
-   | `google-client.json` | `/run/bill-tracker/google-client.json` | Google Web OAuth client JSON from step 4 |
-   | `sources.toml` | `/run/bill-tracker/sources.toml` | Your existing `backend/sources.toml` with all credit card and utility sources |
+   | File Path | Content |
+   | --- | --- |
+   | `google-client.json` | Google Web OAuth client JSON from step 4 |
+   | `sources.toml` | Your existing `backend/sources.toml` with all credit card and utility sources |
+
+   The Compose form has two fields. The saved mount list may show `/` as the default mount path. Leave that value as displayed. Dokploy saves the files under its persistent `../files` folder, and the `volumes` entries in [`compose.dokploy.yaml`](../compose.dokploy.yaml) mount them under `/run/bill-tracker/` inside the container. [Dokploy Compose file mounts](https://docs.dokploy.com/docs/core/troubleshooting/volumes-mounts#creating-configuration-files)
 
 5. Under **Domains**, add your hostname and select service `bill-tracker`. Set **Container Port** to `8000`, keep the path at `/`, and enable HTTPS with Let's Encrypt. Keep the default entrypoints so Dokploy redirects HTTP to HTTPS. Deploy after saving the domain. [Dokploy Compose domains](https://docs.dokploy.com/docs/core/docker-compose/domains) · [HTTPS entrypoints](https://docs.dokploy.com/docs/core/domains#understanding-custom-entrypoint)
 6. Check **Logs** and **Monitoring**. The container should finish its Alembic migrations and become healthy. Open `https://bills.example.com` and enter the dashboard credentials at the browser login prompt. If you migrated data, check a known statement and one of its existing payments.

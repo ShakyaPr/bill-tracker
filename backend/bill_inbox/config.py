@@ -18,7 +18,7 @@ class Source(BaseModel):
     provider: str = Field(min_length=1, max_length=120)
     label: str = Field(min_length=1)
     sender: str = Field(pattern=r"^[^@\s]+@[^@\s]+$")
-    parser: Literal["credit_card", "electricity", "ceb", "sampath", "commercial", "ndb"]
+    parser: Literal["credit_card", "electricity", "ceb", "sampath", "commercial", "ndb", "water"]
     account_last4: str = Field(pattern=r"^\d{4}$")
     currency: str = Field(default="LKR", pattern=r"^[A-Z]{3}$")
     date_format: str = "%Y-%m-%d"

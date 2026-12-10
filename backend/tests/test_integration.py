@@ -105,6 +105,7 @@ class GmailFixture:
 
     def __init__(self):
         self.messages = {}
+        self.extra_labels = []
         self.pages = {}
         self.history_pages = {}
         self.history_requests = []
@@ -154,6 +155,7 @@ class GmailFixture:
                     "labels": [
                         {"name": "Bills/My Bank", "id": "bank-label"},
                         {"name": "Bills/Electricity", "id": "power-label"},
+                        *self.extra_labels,
                     ]
                 },
             )
@@ -816,3 +818,73 @@ def test_ndb_statement_and_itemized_ledger():
         "owner@example.invalid",
         "owner@example.invalid",
     )
+
+
+def test_water_bill_comes_from_email_body_and_keeps_message_provenance(system):
+    settings, engine, fake, worker, api = system
+    with settings.sources_file.open("a") as stream:
+        stream.write("""
+[[sources]]
+id = "water"
+provider = "Water Board"
+label = "WaterBill"
+sender = "water@example.invalid"
+parser = "water"
+account_last4 = "1234"
+currency = "LKR"
+""")
+    fake.extra_labels = [{"name": "WaterBill", "id": "water-label"}]
+    account = "00/00/000/012/34"
+
+    def notice(amount: str) -> dict:
+        html = f"""<html><head><style>Amount Due Rs. 9999.00</style></head><body>
+        <p>ගෙවිය යුතු මුදල / Amount Due<br>Rs. {amount}</p>
+        <table><tr><td>Account Number</td><td>{account}</td></tr>
+        <tr><td>Due Date</td><td>15 March 2026</td></tr></table></body></html>"""
+        return {
+            "internalDate": RECEIVED,
+            "labelIds": ["water-label"],
+            "payload": {
+                "mimeType": "multipart/alternative",
+                "headers": [
+                    {"name": "From", "value": "Water Board <water@example.invalid>"},
+                    {
+                        "name": "Subject",
+                        "value": f"NWSDB e-Bill for the month of February 2026 - {account}",
+                    },
+                ],
+                "parts": [
+                    {
+                        "mimeType": "text/plain",
+                        "body": pdf_data(b"View the HTML bill for details."),
+                    },
+                    {"mimeType": "text/html", "body": pdf_data(html.encode())},
+                ],
+            },
+        }
+
+    state = connect(settings, api)
+    assert (
+        api.get("/auth/google/callback", params={"state": state, "code": "abc"}).status_code == 200
+    )
+    fake.pages[("water-label", None)] = (["water-1", "water-copy", "water-conflict"], None)
+    fake.messages.update(
+        {
+            "water-1": notice("1,234.50"),
+            "water-copy": notice("1,234.50"),
+            "water-conflict": notice("5,678.00"),
+        }
+    )
+    result = worker.run()
+    assert (result.created_bills, result.linked_copies, result.review_items) == (1, 1, 1)
+    with sessions(engine)() as session:
+        assert session.scalar(select(func.count()).select_from(Attachment)) == 0
+    assert not any("/attachments/" in path for path in fake.calls)
+    details = api.get("/v1/bills/1", headers=auth(settings)).json()
+    assert details["source"] == {"message_id": "water-1", "attachment_id": None}
+    assert details["amount_due"] == "1234.50"
+    assert details["period_end"] == "2026-02-28"
+    assert details["due_date"] == "2026-03-15"
+    issue = api.get("/v1/sync/issues", headers=auth(settings)).json()["items"][0]
+    assert issue["message_id"] == "water-conflict"
+    assert issue["reason"] == "conflicting_statement"

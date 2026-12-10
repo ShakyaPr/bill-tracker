@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, field
 from cryptography.fernet import InvalidToken
 from sqlalchemy import func, select, update
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 from bill_inbox.config import Settings, Source, parse_sender
 from bill_inbox.db import (
@@ -26,12 +27,14 @@ from bill_inbox.parsers import (
     LAYOUT_PARSERS,
     InformationalDocument,
     NeedsReview,
+    Statement,
     extract_text,
     parse_commercial_transactions,
     parse_ndb_transactions,
     parse_sampath_transactions,
     parse_statement,
 )
+from bill_inbox.water import bill_from_email
 
 
 @dataclass
@@ -205,7 +208,13 @@ class Sync:
             return None
 
         criteria = sorted(
-            (label_id, source.id, source.sender.casefold(), source.allow_self_forwarded)
+            (
+                label_id,
+                source.id,
+                source.sender.casefold(),
+                source.allow_self_forwarded,
+                source.parser,
+            )
             for label_id, source in by_label_id.items()
         )
         scope = hashlib.sha256(json.dumps([self.cutoff_ms, criteria]).encode()).hexdigest()
@@ -365,6 +374,9 @@ class Sync:
             self.save_message(message_id, received_ms, saved.source_id, "review", "source_changed")
             counts.review_items += 1
             return
+        if source.parser == "water":
+            self.process_water_email(token, message_id, received_ms, payload, source, counts)
+            return
         parts = dict(pdf_parts(payload))
         if not parts:
             self.save_message(message_id, received_ms, source.id, "review", "no_pdf_attachment")
@@ -404,6 +416,69 @@ class Sync:
             )
             if pending is None:
                 session.get(Message, message_id).status = "complete"
+
+    def process_water_email(
+        self,
+        token: str,
+        message_id: str,
+        received_ms: int,
+        payload: dict,
+        source: Source,
+        counts: Counts,
+    ) -> None:
+        try:
+            statement = bill_from_email(self.google, token, message_id, payload, source)
+            with self.db.begin() as session:
+                bill = self.store_bill(session, source, statement, counts)
+                session.merge(
+                    Message(
+                        id=message_id,
+                        internal_date_ms=received_ms,
+                        source_id=source.id,
+                        status="complete",
+                        reason=None,
+                        bill_id=bill.id,
+                    )
+                )
+        except NeedsReview as error:
+            self.save_message(message_id, received_ms, source.id, "review", error.code)
+            counts.review_items += 1
+        except GoogleError as error:
+            if error.code == "reconnect_required":
+                raise
+            if error.code == "gmail_item_missing":
+                self.save_message(message_id, received_ms, source.id, "review", error.code)
+                counts.review_items += 1
+            else:
+                self.save_message(message_id, received_ms, source.id, "pending", error.code)
+                counts.google_error(error)
+
+    @staticmethod
+    def store_bill(session: Session, source: Source, statement: Statement, counts: Counts) -> Bill:
+        bill = session.scalar(
+            select(Bill).where(
+                Bill.source_id == source.id,
+                Bill.account_ref == statement.account_ref,
+                Bill.period_end == statement.period_end,
+                Bill.currency == statement.currency,
+            )
+        )
+        if bill is not None:
+            if (
+                bill.period_start != statement.period_start
+                or bill.amount_due != statement.amount_due
+                or bill.minimum_payment != statement.minimum_payment
+                or bill.due_date != statement.due_date
+            ):
+                raise NeedsReview("conflicting_statement")
+            counts.linked_copies += 1
+            return bill
+
+        bill = Bill(source_id=source.id, provider=source.provider, **asdict(statement))
+        session.add(bill)
+        session.flush()
+        counts.created_bills += 1
+        return bill
 
     def save_message(
         self,
@@ -553,29 +628,7 @@ class Sync:
                     layout=source.parser in LAYOUT_PARSERS,
                 )
                 statement = parse_statement(pdf_text, source)
-                bill = session.scalar(
-                    select(Bill).where(
-                        Bill.source_id == source.id,
-                        Bill.account_ref == statement.account_ref,
-                        Bill.period_end == statement.period_end,
-                        Bill.currency == statement.currency,
-                    )
-                )
-                if bill is not None:
-                    differences = (
-                        bill.period_start != statement.period_start
-                        or bill.amount_due != statement.amount_due
-                        or bill.minimum_payment != statement.minimum_payment
-                        or bill.due_date != statement.due_date
-                    )
-                    if differences:
-                        raise NeedsReview("conflicting_statement")
-                    counts.linked_copies += 1
-                else:
-                    bill = Bill(source_id=source.id, provider=source.provider, **asdict(statement))
-                    session.add(bill)
-                    session.flush()
-                    counts.created_bills += 1
+                bill = self.store_bill(session, source, statement, counts)
                 if source.parser in ITEMIZED_PARSERS:
                     self.save_transactions(session, bill, pdf_text, source)
                 current.sha256, current.bill_id, current.status, current.reason = (

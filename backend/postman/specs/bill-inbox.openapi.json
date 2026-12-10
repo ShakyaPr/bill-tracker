@@ -577,10 +577,25 @@
                 "type": "object",
                 "properties": {
                   "message_id": {
-                    "type": "string"
+                    "anyOf": [
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "attachment_id": {
-                    "type": "integer"
+                    "anyOf": [
+                      {
+                        "type": "integer"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Null when the bill was extracted from the email body."
                   }
                 },
                 "required": [

@@ -1,6 +1,6 @@
 # Bill Tracker API
 
-A local, single-user FastAPI service that imports Sampath Bank, Commercial Bank, and NDB Bank credit card statements along with Ceylon Electricity Board (CEB) eBills from Gmail. It stores bills and payments you record in PostgreSQL. It uses one command for the January 2026 backfill and subsequent daily syncs.
+A local, single-user FastAPI service that imports Sampath Bank, Commercial Bank, and NDB Bank credit card statements along with Ceylon Electricity Board (CEB) and National Water Supply & Drainage Board eBills from Gmail. It stores bills and payments you record in PostgreSQL. It uses one command for the January 2026 backfill and subsequent daily syncs.
 
 ## Start locally
 
@@ -20,6 +20,8 @@ Use an existing `.env` if you have one. The corresponding example lists the requ
 In `sources.toml`, enter the exact Gmail labels, sender addresses, and last four characters of each account. Keep source IDs stable and use one label per account. The Sampath source reads `SAMPATH_BILL_PASSWORD` from the environment or your private `.env`. The example sender values are placeholders. Set Gmail filters to label both the historical messages you want to import and new incoming statements.
 
 Each source's `password_env` variable accepts one password or a comma-separated list. The importer tries them from left to right for each encrypted attachment. For Commercial Bank, use `COMBANK_BILL_PASSWORD='older-password,newer-password'` in the local `.env`. If a password contains a literal comma, wrap that entry in double quotes inside the single-quoted environment value. Use `commercial` as the parser and a unique source ID. For a nested Gmail label, enter the full name including its parent path. NDB statements use parser `ndb` and `NDB_BILL_PASSWORD`. The optional `allow_self_forwarded` flag accepts forwards from the connected Gmail account for that source. The PDF must still match the configured card suffix.
+
+For water bills, set `parser = "water"` and use the last four digits of the water account number, ignoring slashes. The importer reads the HTML or plain-text email body for the amount due, account, and due date. The email subject provides the billing month. It records the bill with a link to the Gmail message and does not store the email body. Water bills are grouped under Utilities on the dashboard.
 
 To validate one PDF before granting Gmail access, run `.venv/bin/bill-inbox check-pdf credit-card /path/to/statement.pdf` or use the `electricity` source ID. The command prints normalized fields locally, with a masked account reference.
 

@@ -22,6 +22,7 @@ from bill_inbox.gmail import Google, GoogleError
 from bill_inbox.parsers import LAYOUT_PARSERS, NeedsReview, extract_text, parse_statement
 from bill_inbox.settlements import settle_through
 from bill_inbox.sync import Sync, pdf_bytes, pdf_parts
+from bill_inbox.water import bill_from_email
 
 LAUNCH_LABEL = "local.bill-inbox.sync"
 
@@ -78,6 +79,12 @@ def smoke_gmail(sync: Sync) -> None:
                 parse_sender(from_headers[0]), sync.settings.mailbox
             ):
                 continue
+            if source.parser == "water":
+                bill_from_email(sync.google, token, message_id, payload, source)
+                print(
+                    f"Refreshed Gmail access, resolved {len(sources)} labels and read a water bill email."
+                )
+                return
             for _, body in pdf_parts(payload):
                 pdf = pdf_bytes(sync.google, token, message_id, body, sync.settings.max_pdf_bytes)
                 if pdf.startswith(b"%PDF-"):
@@ -85,7 +92,7 @@ def smoke_gmail(sync: Sync) -> None:
                         f"Refreshed Gmail access, resolved {len(sources)} labels and read a PDF in memory."
                     )
                     return
-    raise GoogleError("no_matching_pdf")
+    raise GoogleError("no_matching_statement")
 
 
 def schedule(engine) -> None:
@@ -157,6 +164,8 @@ def main() -> int:
             source = settings.sources().get(args.source_id)
             if source is None:
                 raise ValueError("Unknown source ID.")
+            if source.parser == "water":
+                raise ValueError("Water bills are read from the Gmail message body.")
             if args.pdf.stat().st_size > settings.max_pdf_bytes:
                 raise NeedsReview("pdf_size_limit")
             extracted = extract_text(

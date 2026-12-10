@@ -42,3 +42,14 @@ currency = "LKR"
 # currency = "LKR"
 # password_env = "NDB_BILL_PASSWORD"
 # allow_self_forwarded = true
+
+# Optional water bill source. Uncomment and set sender and account_last4.
+# The email body contains the bill, so no password or PDF is needed.
+# [[sources]]
+# id = "water"
+# provider = "National Water Supply & Drainage Board"
+# label = "WaterBill"
+# sender = "water@example.invalid"
+# parser = "water"
+# account_last4 = "1234"
+# currency = "LKR"

@@ -22,6 +22,11 @@ scripts:
         pm.expect(bill.transactions).to.be.an("array");
         pm.expect(bill).to.have.property("transactions_status");
         pm.expect(bill).to.have.property("transactions_issue");
+        pm.expect(bill.source).to.have.property("message_id");
+        pm.expect(bill.source).to.have.property("attachment_id");
+        if (bill.source.attachment_id === null) {
+          pm.expect(bill.source.message_id).to.be.a("string");
+        }
         bill.transactions.forEach((item, index) => {
           pm.expect(item.position).to.eql(index + 1);
           pm.expect(item.amount).to.match(/^-?\d+\.\d{2}$/);

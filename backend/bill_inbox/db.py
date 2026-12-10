@@ -71,6 +71,9 @@ class Message(Base):
     source_id: Mapped[str | None] = mapped_column(String(64))
     status: Mapped[str] = mapped_column(String(32))
     reason: Mapped[str | None] = mapped_column(String(64))
+    bill_id: Mapped[int | None] = mapped_column(
+        ForeignKey("bills.id", name="fk_gmail_messages_bill_id"), index=True
+    )
 
 
 class Bill(Base):

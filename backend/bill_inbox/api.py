@@ -302,7 +302,15 @@ def create_app(
                 .where(Attachment.bill_id == bill_id)
                 .order_by(Attachment.id)
                 .limit(1)
-            ).one()
+            ).one_or_none()
+            if origin is None:
+                message_id = session.scalar(
+                    select(Message.id)
+                    .where(Message.bill_id == bill_id)
+                    .order_by(Message.internal_date_ms, Message.id)
+                    .limit(1)
+                )
+                origin = (message_id, None)
             payments = session.scalars(
                 select(Payment)
                 .where(Payment.bill_id == bill_id, Payment.superseded_at.is_(None))

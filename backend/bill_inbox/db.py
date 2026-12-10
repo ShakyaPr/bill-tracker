@@ -153,6 +153,7 @@ class Payment(Base):
     idempotency_key: Mapped[str] = mapped_column(String(128))
     amount: Mapped[Decimal] = mapped_column(Numeric(14, 2))
     payment_date: Mapped[date | None]
+    superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class SyncRun(Base):

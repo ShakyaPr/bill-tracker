@@ -30,6 +30,7 @@ from bill_inbox.db import (
     utcnow,
 )
 from bill_inbox.gmail import Google, GoogleError, consume_state, oauth_url
+from bill_inbox.settlements import supersede_confirmation
 
 BillID = Annotated[int, ApiPath(ge=1)]
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -109,6 +110,7 @@ def payment_totals():
     )
     return (
         select(Payment.bill_id, func.greatest(manual_total, confirmed_total).label("paid"))
+        .where(Payment.superseded_at.is_(None))
         .group_by(Payment.bill_id)
         .subquery()
     )
@@ -303,7 +305,7 @@ def create_app(
             ).one()
             payments = session.scalars(
                 select(Payment)
-                .where(Payment.bill_id == bill_id)
+                .where(Payment.bill_id == bill_id, Payment.superseded_at.is_(None))
                 .order_by(Payment.payment_date, Payment.id)
             ).all()
             manual_payments = [payment for payment in payments if payment.payment_date is not None]
@@ -382,6 +384,7 @@ def create_app(
                 .returning(Payment)
             )
             if created is not None:
+                supersede_confirmation(session, bill_id)
                 return payment_json(created)
             existing = session.scalar(
                 select(Payment).where(
@@ -405,8 +408,11 @@ def create_app(
                 raise HTTPException(404, "payment_not_found")
             if existing.payment_date is None:
                 raise HTTPException(409, "settlement_confirmation")
-            existing.amount = Decimal(payment.amount)
-            existing.payment_date = payment.payment_date
+            amount = Decimal(payment.amount)
+            if existing.amount != amount or existing.payment_date != payment.payment_date:
+                existing.amount = amount
+                existing.payment_date = payment.payment_date
+                supersede_confirmation(session, bill_id)
             return payment_json(existing)
 
     @router.get("/sync/issues")

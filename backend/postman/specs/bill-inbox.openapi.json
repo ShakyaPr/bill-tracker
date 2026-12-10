@@ -264,7 +264,7 @@
             "description": "Invalid request parameters"
           }
         },
-        "description": "Repeating the same key and payload for this bill returns the original payment with status 201.",
+        "description": "Repeating the same key and payload for this bill returns the original payment with status 201. A new or changed manual payment supersedes any earlier settlement confirmation on the bill.",
         "requestBody": {
           "required": true,
           "content": {
@@ -347,7 +347,7 @@
     "/v1/bills/{bill_id}/payments/{payment_id}": {
       "patch": {
         "summary": "Update a recorded manual payment",
-        "description": "Set the amount and date of an existing manual payment. Historical settlement confirmations cannot be edited.",
+        "description": "Set the amount and date of an existing manual payment. Historical settlement confirmations cannot be edited. A new or changed manual payment supersedes any earlier settlement confirmation on the bill.",
         "parameters": [
           {
             "name": "bill_id",

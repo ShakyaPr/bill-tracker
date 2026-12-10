@@ -701,5 +701,20 @@ def test_manual_payment_edits_and_historical_settlements(system):
         == 200
     )
     detail = api.get(path, headers=headers).json()
-    assert detail["recorded_paid"] == "12345.67"
-    assert sum(Decimal(item["amount"]) for item in detail["payments"]) == Decimal("12345.67")
+    assert (detail["payment_status"], detail["recorded_paid"], detail["recorded_remaining"]) == (
+        "partially_paid",
+        "600.00",
+        "11745.67",
+    )
+    assert sum(Decimal(item["amount"]) for item in detail["payments"]) == Decimal("600.00")
+    assert settle_through(engine, date(2026, 11, 30)) == 1
+    second = api.post(
+        path + "/payments", json=payment, headers={**headers, "Idempotency-Key": "second"}
+    )
+    assert second.status_code == 201
+    detail = api.get(path, headers=headers).json()
+    assert (detail["payment_status"], detail["recorded_paid"], detail["recorded_remaining"]) == (
+        "partially_paid",
+        "1600.00",
+        "10745.67",
+    )

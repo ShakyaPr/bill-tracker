@@ -1,9 +1,22 @@
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
-from bill_inbox.db import Bill, Payment, sessions
+from bill_inbox.db import Bill, Payment, sessions, utcnow
+
+
+def supersede_confirmation(session: Session, bill_id: int) -> None:
+    session.execute(
+        update(Payment)
+        .where(
+            Payment.bill_id == bill_id,
+            Payment.payment_date.is_(None),
+            Payment.superseded_at.is_(None),
+        )
+        .values(superseded_at=utcnow())
+    )
 
 
 def settle_through(engine: Engine, cutoff: date) -> int:
@@ -23,6 +36,7 @@ def settle_through(engine: Engine, cutoff: date) -> int:
                 .where(
                     Payment.bill_id == bill.id,
                     Payment.payment_date.is_(None),
+                    Payment.superseded_at.is_(None),
                     Payment.amount >= bill.amount_due,
                 )
                 .limit(1)
@@ -50,5 +64,6 @@ def settle_through(engine: Engine, cutoff: date) -> int:
                 )
             else:
                 existing.amount = bill.amount_due
+                existing.superseded_at = None
             confirmed += 1
         return confirmed

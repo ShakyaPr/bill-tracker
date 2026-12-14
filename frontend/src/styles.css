@@ -147,6 +147,14 @@ td:not(.transaction-description) { white-space: nowrap; }
 .detail-facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 13px; padding: 17px 21px; margin-bottom: 18px; }
 .detail-facts div { display: grid; gap: 5px; font-size: 13px; }
 .detail-facts span { font-size: 12px; color: var(--muted); }
+.electricity-breakdown { margin-bottom: 18px; }
+.electricity-breakdown .section-heading > svg { color: var(--green); flex: none; }
+.electricity-breakdown dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 113px), 1fr)); gap: 12px; margin: 0; padding: 2px 21px 19px; }
+.electricity-breakdown dl > div { display: grid; gap: 5px; padding: 10px; border-radius: 8px; background: #f5f8f6; min-width: 0; }
+.electricity-breakdown dl > .electricity-total { background: #e8f3ed; }
+.electricity-breakdown dt, .electricity-notice { color: var(--muted); font-size: 12px; line-height: 1.4; }
+.electricity-breakdown dd { margin: 0; color: var(--green); font-weight: 750; font-size: 14px; overflow-wrap: anywhere; }
+.electricity-notice { padding: 0 21px 18px; }
 .payments-panel { margin-bottom: 18px; padding-bottom: 10px; }
 .payment-row { display: flex; justify-content: space-between; padding: 8px 21px; font-size: 13px; }
 .search { display: flex; align-items: center; gap: 8px; padding: 7px 10px; color: #5f7c70; border: 1px solid var(--line); border-radius: 8px; }

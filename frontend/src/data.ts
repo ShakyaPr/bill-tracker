@@ -1,5 +1,12 @@
 export type PaymentStatus = "unconfirmed" | "partially_paid" | "paid" | "no_payment_due";
 
+export interface ElectricityDetails {
+  units_consumed: string | null;
+  units_charge: string | null;
+  payments_received: string | null;
+  current_month_charge: string | null;
+}
+
 export interface Bill {
   id: number;
   provider: string;
@@ -15,6 +22,8 @@ export interface Bill {
   recorded_remaining: string;
   payment_status: PaymentStatus;
   currency: string;
+  electricity_details: ElectricityDetails | null;
+  electricity_issue: string | null;
 }
 
 export interface Transaction {

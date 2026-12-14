@@ -618,6 +618,17 @@
             "type": "string",
             "pattern": "^-?\\d{1,12}(\\.\\d{1,2})?$"
           },
+          "electricity_details": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/ElectricityDetails" },
+              { "type": "null" }
+            ],
+            "description": "Details printed on a CEB eBill."
+          },
+          "electricity_issue": {
+            "type": ["string", "null"],
+            "description": "Reason a historical CEB PDF could not be read."
+          },
           "payment_status": {
             "type": "string",
             "enum": [
@@ -642,8 +653,20 @@
           "due_date",
           "recorded_paid",
           "recorded_remaining",
+          "electricity_details",
+          "electricity_issue",
           "payment_status"
         ]
+      },
+      "ElectricityDetails": {
+        "type": "object",
+        "required": ["units_consumed", "units_charge", "payments_received", "current_month_charge"],
+        "properties": {
+          "units_consumed": { "type": ["string", "null"], "description": "Consumption in kWh." },
+          "units_charge": { "type": ["string", "null"], "description": "Charge for consumed units in the bill currency." },
+          "payments_received": { "type": ["string", "null"], "description": "Payments applied in the CEB statement summary." },
+          "current_month_charge": { "type": ["string", "null"], "description": "This Month Charge shown in the CEB summary." }
+        }
       },
       "BillDetail": {
         "allOf": [

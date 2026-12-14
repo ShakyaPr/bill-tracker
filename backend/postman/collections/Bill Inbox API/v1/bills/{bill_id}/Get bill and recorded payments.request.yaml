@@ -44,3 +44,14 @@ scripts:
           pm.expect(current).to.be.within(1, total);
         });
       });
+      pm.test("Bill details expose the CEB breakdown when available", () => {
+        const bill = pm.response.json();
+        pm.expect(bill).to.have.property("electricity_details");
+        pm.expect(bill).to.have.property("electricity_issue");
+        if (bill.electricity_details !== null) {
+          pm.expect(bill.electricity_details).to.have.all.keys(
+            "units_consumed", "units_charge", "payments_received", "current_month_charge"
+          );
+          pm.expect(bill.amount_due).to.be.a("string");
+        }
+      });

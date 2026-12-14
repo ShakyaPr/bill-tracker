@@ -32,6 +32,7 @@ class Statement:
     currency: str
     amount_due: Decimal
     minimum_payment: Decimal | None
+    electricity_details: dict[str, str | None] | None = None
 
 
 COMMON = {
@@ -56,6 +57,12 @@ ELECTRICITY = {
 LABELS = {"credit_card": CREDIT_CARD, "electricity": ELECTRICITY}
 ITEMIZED_PARSERS = frozenset({"sampath", "commercial", "ndb"})
 LAYOUT_PARSERS = ITEMIZED_PARSERS | {"ceb"}
+CEB_NUMBER = r"-?(?:[0-9]{1,12}|[0-9]{1,3}(?:,[0-9]{3}){1,3})(?:\.[0-9]{1,2})?"
+CEB_BALANCE = rf"(?:{CEB_NUMBER}(?:\s+CR)?|\({CEB_NUMBER}\))"
+CEB_SUMMARY = re.compile(
+    rf"\s*{CEB_BALANCE}\s+-\s+({CEB_NUMBER})\s+-\s+{CEB_NUMBER}"
+    rf"\s+\+\s+{CEB_NUMBER}\s+\+\s+({CEB_NUMBER})\s+=\s+{CEB_BALANCE}\s*"
+)
 
 
 def extract_text(pdf: bytes, passwords: Sequence[str] | str | None, *, layout: bool = False) -> str:
@@ -159,6 +166,20 @@ def parse_statement(text: str, source: Source) -> Statement:
     )
 
 
+def ceb_quantity(text: str, label: str, currency: str) -> str | None:
+    values = set(
+        re.findall(
+            rf"\b{re.escape(label)}[ \t]+({CEB_NUMBER})[ \t]*$", text, re.MULTILINE | re.IGNORECASE
+        )
+    )
+    if len(values) != 1:
+        return None
+    try:
+        return f"{parse_money(values.pop(), currency):.2f}"
+    except NeedsReview:
+        return None
+
+
 def parse_ceb(text: str, source: Source) -> Statement:
     """Read the summary and meter reading columns of a CEB monthly eBill."""
     lines = text.splitlines()
@@ -173,13 +194,21 @@ def parse_ceb(text: str, source: Source) -> Statement:
     if len(summary_rows) != 1:
         raise NeedsReview("missing_or_ambiguous_summary")
     summary = summary_rows[0]
-    amount_rows = [
-        line.rsplit("=", 1)[-1].strip()
-        for line in lines[summary + 1 : summary + 5]
-        if line.count("=") == 1
-    ]
+    amount_rows = [line for line in lines[summary + 1 : summary + 5] if line.count("=") == 1]
     if len(amount_rows) != 1:
         raise NeedsReview("missing_or_ambiguous_amount_due")
+    summary_line = amount_rows[0]
+    summary_values = CEB_SUMMARY.fullmatch(summary_line)
+    details = {
+        "units_consumed": ceb_quantity(text, "No. of Units Consumed (kWh)", source.currency),
+        "units_charge": ceb_quantity(text, "Charge for Units Consumed (Rs.)", source.currency),
+        "payments_received": f"{parse_money(summary_values[1], source.currency):.2f}"
+        if summary_values
+        else None,
+        "current_month_charge": f"{parse_money(summary_values[2], source.currency):.2f}"
+        if summary_values
+        else None,
+    }
     # The two dated readings begin their own rows. Dates in the outstanding-payment
     # section are in other columns and have no meter reading alongside them.
     readings = []
@@ -199,8 +228,9 @@ def parse_ceb(text: str, source: Source) -> Statement:
         period_end=readings[0],
         due_date=None,
         currency=source.currency,
-        amount_due=parse_money(amount_rows[0], source.currency),
+        amount_due=parse_money(summary_line.rsplit("=", 1)[-1], source.currency),
         minimum_payment=None,
+        electricity_details=details,
     )
 
 

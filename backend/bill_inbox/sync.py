@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 
 from cryptography.fernet import InvalidToken
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
@@ -125,6 +125,7 @@ class Sync:
                 if attachment_id:
                     self.retry(token, sources, attachment_id, counts)
                 else:
+                    self.backfill_electricity(token, sources, counts)
                     checkpoint = self.scan(token, sources, counts)
             except GoogleError as error:
                 counts.google_error(error)
@@ -476,6 +477,9 @@ class Sync:
                 or bill.due_date != statement.due_date
             ):
                 raise NeedsReview("conflicting_statement")
+            if statement.electricity_details is not None and bill.electricity_details is None:
+                bill.electricity_details = statement.electricity_details
+                bill.electricity_issue = None
             counts.linked_copies += 1
             return bill
 
@@ -484,6 +488,66 @@ class Sync:
         session.flush()
         counts.created_bills += 1
         return bill
+
+    def backfill_electricity(self, token: str, sources: dict[str, Source], counts: Counts) -> None:
+        ceb_sources = {source.id: source for source in sources.values() if source.parser == "ceb"}
+        if not ceb_sources:
+            return
+
+        with self.db() as session:
+            candidates = session.execute(
+                select(Bill.id, Bill.source_id, func.min(Attachment.id))
+                .outerjoin(
+                    Attachment, and_(Attachment.bill_id == Bill.id, Attachment.status == "done")
+                )
+                .where(
+                    Bill.source_id.in_(ceb_sources),
+                    Bill.electricity_details.is_(None),
+                    Bill.electricity_issue.is_(None),
+                )
+                .group_by(Bill.id)
+                .order_by(Bill.id)
+            ).all()
+
+        for bill_id, source_id, attachment_id in candidates:
+            source = ceb_sources[source_id]
+            try:
+                with self.db() as session:
+                    attachment = session.get(Attachment, attachment_id) if attachment_id else None
+                if attachment is None:
+                    raise NeedsReview("electricity_pdf_missing")
+                incoming = self.google.message(token, attachment.message_id)
+                body = dict(pdf_parts(incoming["payload"])).get(attachment.part_id)
+                if body is None:
+                    raise NeedsReview("electricity_pdf_missing")
+                data = pdf_bytes(
+                    self.google, token, attachment.message_id, body, self.settings.max_pdf_bytes
+                )
+                if hashlib.sha256(data).hexdigest() != attachment.sha256:
+                    raise NeedsReview("electricity_pdf_changed")
+                pdf_text = extract_text(data, self.settings.pdf_passwords(source), layout=True)
+                statement = parse_statement(pdf_text, source)
+                with self.db.begin() as session:
+                    bill = session.get(Bill, bill_id)
+                    if (
+                        bill.account_ref != statement.account_ref
+                        or bill.period_start != statement.period_start
+                        or bill.period_end != statement.period_end
+                        or bill.currency != statement.currency
+                        or bill.amount_due != statement.amount_due
+                    ):
+                        raise NeedsReview("conflicting_statement")
+                    bill.electricity_details = statement.electricity_details
+            except (NeedsReview, GoogleError) as error:
+                if isinstance(error, GoogleError):
+                    if error.code == "reconnect_required":
+                        raise
+                    if error.code != "gmail_item_missing":
+                        counts.google_error(error)
+                        continue
+                with self.db.begin() as session:
+                    session.get(Bill, bill_id).electricity_issue = error.code
+                counts.review_items += 1
 
     def save_message(
         self,

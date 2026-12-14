@@ -104,6 +104,10 @@ class Bill(Base):
     due_date: Mapped[date | None]
     transactions_status: Mapped[str | None] = mapped_column(String(20))
     transactions_issue: Mapped[str | None] = mapped_column(String(64))
+    electricity_details: Mapped[dict[str, str | None] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
+    electricity_issue: Mapped[str | None] = mapped_column(String(64))
 
 
 class BillTransaction(Base):

@@ -72,6 +72,8 @@ response:
             }
           }
         ],
+        "electricity_details": null,
+        "electricity_issue": null,
         "transactions_status": "complete",
         "transactions_issue": null
       }

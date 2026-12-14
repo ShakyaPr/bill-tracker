@@ -20,6 +20,7 @@ import "./styles.css";
 
 type Route = { view: "monthly" | "statistics" } | { view: "statement"; id: number; showInstallments: boolean };
 type Filter = "All" | "Cards" | "Utilities";
+const electricityUnits = new Intl.NumberFormat("en-LK", { maximumFractionDigits: 2 });
 
 function currentRoute(): Route {
   const statement = /^#statement\/(\d+)(\/installments)?$/.exec(location.hash);
@@ -110,7 +111,9 @@ function Dashboard({ bills, month, months, onMonth }: { bills: Bill[]; month: st
           {([["Cards", cards], ["Utilities", utilities]] as const).filter(([, group]) => group.length > 0).map(([title, group]) =>
             <div key={title}><div className="group-title"><span>{title}</span><strong><CurrencyTotal values={totals(group, "recorded_remaining")} /></strong></div>
               {group.map((bill) => <a className="provider-row" href={`#statement/${bill.id}`} key={bill.id}>
-                <ProviderIcon bill={bill} /><div className="provider-name"><strong>{bill.provider}</strong><small>{bill.account_ref}</small></div>
+                <ProviderIcon bill={bill} /><div className="provider-name"><strong>{bill.provider}</strong><small>{bill.account_ref}
+                  {bill.electricity_details?.units_consumed != null && ` · ${electricityUnits.format(Number(bill.electricity_details.units_consumed))} kWh`}
+                </small></div>
                 <span className="provider-total">{formatMoney(bill.recorded_remaining, bill.currency)}
                   {bill.recorded_remaining !== bill.amount_due && <small>Billed {formatMoney(bill.amount_due, bill.currency)}</small>}
                 </span><ChevronRight size={16} />
@@ -274,6 +277,24 @@ function StatementTransactions({ bill, showInstallments }: { bill: BillDetail; s
   </section>;
 }
 
+function ElectricityBreakdown({ bill }: { bill: BillDetail }) {
+  const details = bill.electricity_details;
+  const money = (value: string | null) => value === null ? "Unavailable" : formatMoney(value, bill.currency);
+  return <section className="card panel electricity-breakdown" aria-labelledby="electricity-heading">
+    <div className="section-heading">
+      <div><h2 id="electricity-heading">Electricity bill breakdown</h2><p>Amounts reported by CEB for this billing period</p></div>
+      <Zap size={19} />
+    </div>
+    {details ? <dl>
+      <div><dt>Units consumed</dt><dd>{details.units_consumed === null ? "Unavailable" : `${electricityUnits.format(Number(details.units_consumed))} kWh`}</dd></div>
+      <div><dt>Charge for units consumed</dt><dd>{money(details.units_charge)}</dd></div>
+      <div><dt>This month's charge</dt><dd>{money(details.current_month_charge)}</dd></div>
+      <div><dt>Payments reported by CEB</dt><dd>{money(details.payments_received)}</dd></div>
+      <div className="electricity-total"><dt>Total due on the bill</dt><dd>{formatMoney(bill.amount_due, bill.currency)}</dd></div>
+    </dl> : <p className="electricity-notice">The original CEB PDF could not be used to fill in the bill breakdown.</p>}
+  </section>;
+}
+
 function Statement({ id, showInstallments, onPaymentSaved }: {
   id: number; showInstallments: boolean; onPaymentSaved: (bill: Bill) => void;
 }) {
@@ -303,6 +324,7 @@ function Statement({ id, showInstallments, onPaymentSaved }: {
         <div><span>Billing period</span><strong>{bill.period_start ? `${dateLabel(bill.period_start)} – ` : "Ending "}{dateLabel(bill.period_end)}</strong></div>
         <div><span>Due date</span><strong>{bill.due_date ? dateLabel(bill.due_date) : "Unavailable on statement"}</strong></div>
       </section>
+      {(bill.electricity_details || bill.electricity_issue) && <ElectricityBreakdown bill={bill} />}
       <PaymentPanel bill={bill} onUpdated={(updated) => { setBill(updated); onPaymentSaved(updated); }} />
       {category(bill) === "Cards" && <StatementTransactions bill={bill} showInstallments={showInstallments} />}
     </>}

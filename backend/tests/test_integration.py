@@ -57,9 +57,11 @@ CEB = [
     "Monthly Statement of Electricity Account",
     "Electricity A/C No.: 0000005678",
     "Previous Due    Payments    Credits    Debits    This Month Charge    Total Due",
-    " 0.00 - 0.00 - 0.00 + 0.00 + 2500.00 = 2500.00",
+    " 850.00 - 700.00 - 0.00 + 25.00 + 2325.00 = 2500.00",
     "    2026-06-20                      1234",
     "    2026-05-20                      1000",
+    "No. of Units Consumed (kWh)         234",
+    "Charge for Units Consumed (Rs.)     1,725.00",
 ]
 
 
@@ -881,6 +883,50 @@ def test_manual_gmail_sync_reports_progress_and_reuses_scheduled_lock(system, mo
     assert started.status_code == 202
     run = wait_for_sync(api, f"/v1/sync/runs/{started.json()['id']}", headers)
     assert (run["status"], run["error_codes"]) == ("failed", ["reconnect_required"])
+
+
+def test_ceb_details_backfill_updates_the_existing_bill(system):
+    settings, engine, fake, worker, api = system
+    state = connect(settings, api)
+    assert (
+        api.get("/auth/google/callback", params={"state": state, "code": "abc"}).status_code == 200
+    )
+    fake.pages = {("power-label", None): (["ceb-statement"], None)}
+    fake.messages["ceb-statement"] = message(["power-label"], "power", [part("a", "bill")])
+    fake.documents["ceb-statement", "bill"] = pdf_data(make_pdf(CEB))
+
+    assert worker.run().created_bills == 1
+    path = "/v1/bills/1"
+    headers = auth(settings)
+    details = {
+        "units_consumed": "234.00",
+        "units_charge": "1725.00",
+        "payments_received": "700.00",
+        "current_month_charge": "2325.00",
+    }
+    assert api.get(path, headers=headers).json()["electricity_details"] == details
+    payment = api.post(
+        path + "/payments",
+        headers={**headers, "Idempotency-Key": "ceb-payment"},
+        json={"amount": "250.00", "payment_date": "2026-06-22"},
+    )
+    assert payment.status_code == 201
+    with sessions(engine).begin() as session:
+        session.get(Bill, 1).electricity_details = None
+
+    pdf_call = "/gmail/v1/users/me/messages/ceb-statement/attachments/bill"
+    downloads_before_backfill = fake.calls[pdf_call]
+    assert worker.run().created_bills == 0
+    assert fake.calls[pdf_call] == downloads_before_backfill + 1
+    historical = api.get(path, headers=headers).json()
+    assert historical["electricity_details"] == details
+    assert historical["amount_due"] == "2500.00"
+    assert historical["recorded_remaining"] == "2250.00"
+    assert historical["payments"] == [payment.json()]
+
+    assert worker.run().created_bills == 0
+    assert fake.calls[pdf_call] == downloads_before_backfill + 1
+    assert len(api.get("/v1/bills", headers=headers).json()["items"]) == 1
 
 
 def test_csv_exports_include_installments_and_filter_by_billing_month(system):

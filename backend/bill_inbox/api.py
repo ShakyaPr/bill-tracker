@@ -117,6 +117,8 @@ def bill_json(bill: Bill, paid: Decimal, payment_status: PaymentStatus) -> dict:
         "recorded_paid": f"{paid:.2f}",
         "recorded_remaining": f"{max(bill.amount_due - paid, Decimal(0)):.2f}",
         "payment_status": payment_status,
+        "electricity_details": bill.electricity_details,
+        "electricity_issue": bill.electricity_issue,
     }
 
 

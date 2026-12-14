@@ -44,4 +44,6 @@ On card statements, use **Transactions → Installments** to find entries identi
 
 Use **Sync Gmail** in the dashboard header to check for new bills immediately. Manual and scheduled syncing use the same Gmail checkpoint. **Refresh** reloads the data already in Bill Tracker.
 
+Open a Ceylon Electricity Board bill to see units consumed, the charge for those units, this month's charge, the payments CEB applied, and the total due. The first Gmail sync after upgrading revisits previously imported CEB PDFs to fill in the breakdown on the original bills.
+
 In **Expense Statistics → Export CSV**, choose the selected billing month or all months. **Card transactions CSV** includes signed amounts, currencies, and installment details. **Bills CSV** includes card and utility bills, recorded payments, and remaining balances. The billing month filter uses the end date of each statement period.

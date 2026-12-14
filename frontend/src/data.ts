@@ -7,6 +7,8 @@ export interface ElectricityDetails {
   current_month_charge: string | null;
 }
 
+export const electricityUnits = new Intl.NumberFormat("en-LK", { maximumFractionDigits: 2 });
+
 export interface Bill {
   id: number;
   provider: string;

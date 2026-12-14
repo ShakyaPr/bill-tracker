@@ -205,6 +205,38 @@ td:not(.transaction-description) { white-space: nowrap; }
 .stats-open-icon { background: #fbf1dd; color: #805d26; }
 .stats-grid { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 17px; margin-bottom: 18px; }
 .stats-panel-body { padding: 3px 21px 19px; }
+.stats-electricity { margin-bottom: 18px; }
+.usage-chart {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: clamp(3px, 1vw, 12px);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.usage-chart li {
+  display: grid;
+  grid-template-rows: auto 112px auto;
+  gap: 7px;
+  padding: 8px 2px;
+  border-radius: 8px;
+  text-align: center;
+}
+.usage-chart [aria-current] { background: #eef5f0; }
+.usage-chart time { grid-row: 3; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.usage-chart [aria-current] time { color: var(--green); font-weight: 750; }
+.usage-value { grid-row: 1; font-size: 12px; overflow-wrap: anywhere; }
+.usage-track {
+  grid-row: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  margin-inline: 3px;
+  border-bottom: 1px solid #d7e1db;
+}
+.usage-bar { width: 58%; max-width: 54px; border-radius: 5px 5px 0 0; background: var(--chart-green); }
+.usage-chart [aria-current] .usage-bar { background: var(--chart-selected); }
+.usage-note { margin-top: 9px; }
 .stats-trend, .stats-categories { list-style: none; padding: 0 17px; margin: 2px 0 0; }
 .stats-trend li {
   display: grid;
@@ -313,6 +345,7 @@ td:not(.transaction-description) { white-space: nowrap; }
   .transaction-posted-mobile { display: block; margin-top: 3px; color: var(--muted); font-size: 10px; }
   .installment-amounts { grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); }
   .stats-grid { grid-template-columns: 1fr; gap: 12px; margin-bottom: 12px; }
+  .stats-electricity { margin-bottom: 12px; }
   .stats-panel-body, .stats-chart-note { padding-inline: 14px; }
   .stats-trend { padding-inline: 9px; }
   .stats-trend li { gap: 8px; grid-template-columns: 45px minmax(22px, 1fr) minmax(98px, auto); }

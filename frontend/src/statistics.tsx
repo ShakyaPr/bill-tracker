@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { BarChart3, ChevronRight, CreditCard, FileText, ReceiptText, Wallet, Zap } from "lucide-react";
 import { CsvExport } from "./dashboard-actions";
 import {
-  category, formatMoney, latestPerAccount, monthLabel, monthlyBills, offsetMonth,
+  category, electricityUnits, formatMoney, latestPerAccount, monthLabel, monthlyBills, offsetMonth,
   readApi, totals, type Bill, type BillDetail, type Transaction,
 } from "./data";
 import { InstallmentAmounts } from "./installment-amounts";
@@ -22,6 +22,45 @@ function amounts(bills: Bill[], currency: string) {
     paid: totals(bills, "recorded_paid").get(currency) ?? 0,
     remaining: totals(bills, "recorded_remaining").get(currency) ?? 0,
   };
+}
+
+function ElectricityUsage({ bills, months }: { bills: Bill[]; months: string[] }) {
+  const trend = months.map((month) => {
+    const readings = latestPerAccount(monthlyBills(bills, month)).flatMap((bill) => {
+      const units = bill.electricity_details?.units_consumed;
+      return units == null ? [] : [Number(units)];
+    });
+    return { month, units: readings.length ? readings.reduce((sum, units) => sum + units, 0) : null };
+  });
+  const maxUnits = Math.max(1, ...trend.map(({ units }) => units ?? 0));
+  const selectedMonth = months.at(-1);
+
+  return <section className="card panel stats-electricity" aria-labelledby="electricity-usage-heading">
+    <div className="section-heading">
+      <div><h2 id="electricity-usage-heading">Electricity usage</h2><p>Monthly CEB consumption in kWh</p></div>
+      <Zap className="section-icon" size={20} />
+    </div>
+    <div className="stats-panel-body">
+      {trend.some(({ units }) => units !== null) ? <>
+        <ul className="usage-chart" aria-label="Monthly electricity consumption">
+          {trend.map(({ month, units }) => <li key={month} aria-current={month === selectedMonth ? "date" : undefined}>
+            <time dateTime={month}>
+              <span aria-hidden="true">{shortMonth.format(new Date(`${month}-01T00:00:00Z`))}</span>
+              <span className="sr-only">{monthLabel(month)}</span>
+            </time>
+            <span className="usage-value stats-number">
+              {units === null ? <><span aria-hidden="true">—</span><span className="sr-only">No reading</span></>
+                : <>{electricityUnits.format(units)}<span className="sr-only"> kWh</span></>}
+            </span>
+            <span className="usage-track" aria-hidden="true">
+              {units !== null && <span className="usage-bar" style={{ height: `${units / maxUnits * 100}%` }} />}
+            </span>
+          </li>)}
+        </ul>
+        {trend.some(({ units }) => units === null) && <p className="stats-note usage-note">A dash means no reading was imported for that month.</p>}
+      </> : <p className="stats-empty">No electricity readings for this six-month period.</p>}
+    </div>
+  </section>;
 }
 
 function CardActivity({ statementIds, currency }: { statementIds: string; currency: string }) {
@@ -120,8 +159,8 @@ export function Statistics({ bills, month, monthPicker }: { bills: Bill[]; month
     : currencies.includes("LKR") ? "LKR" : currencies[0];
   const history = bills.filter((bill) => bill.currency === currency);
   // Use the same statement per account that contributes to the monthly overview.
-  const trend = Array.from({ length: 6 }, (_, index) => {
-    const billingMonth = offsetMonth(month, index - 5);
+  const months = Array.from({ length: 6 }, (_, index) => offsetMonth(month, index - 5));
+  const trend = months.map((billingMonth) => {
     const statements = latestPerAccount(monthlyBills(history, billingMonth));
     return { month: billingMonth, statements, ...amounts(statements, currency) };
   });
@@ -153,7 +192,7 @@ export function Statistics({ bills, month, monthPicker }: { bills: Bill[]; month
 
   return <div className="statistics">
     <div className="page-heading">
-      <div><h1>Expense statistics</h1><p>Compare statement balances, recorded payments, and card activity.</p></div>
+      <div><h1>Expense statistics</h1><p>Compare statement balances, recorded payments, card activity, and electricity usage.</p></div>
       {currency && <div className="stats-controls">
         {currencies.length > 1 && <label className="stats-currency">
           <span>Currency</span>
@@ -230,6 +269,8 @@ export function Statistics({ bills, month, monthPicker }: { bills: Bill[]; month
           </div>
         </section>
       </div>
+
+      <ElectricityUsage bills={bills} months={months} />
 
       <section className="card panel stats-providers" aria-labelledby="provider-breakdown-heading">
         <div className="section-heading">

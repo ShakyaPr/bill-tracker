@@ -8,7 +8,7 @@ import {
 import "@fontsource-variable/inter";
 import "@fontsource-variable/manrope";
 import {
-  allBills, category, dateLabel, formatMoney, latestPerAccount, localMonth, monthLabel,
+  allBills, category, dateLabel, electricityUnits, formatMoney, latestPerAccount, localMonth, monthLabel,
   monthlyBills, offsetMonth, readApi, savePayment, statusLabels, todayInColombo, totals,
   type Bill, type BillDetail, type Payment, type PaymentStatus, type SyncStatus, type Totals,
 } from "./data";
@@ -20,7 +20,6 @@ import "./styles.css";
 
 type Route = { view: "monthly" | "statistics" } | { view: "statement"; id: number; showInstallments: boolean };
 type Filter = "All" | "Cards" | "Utilities";
-const electricityUnits = new Intl.NumberFormat("en-LK", { maximumFractionDigits: 2 });
 
 function currentRoute(): Route {
   const statement = /^#statement\/(\d+)(\/installments)?$/.exec(location.hash);
